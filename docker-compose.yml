@@ -1,0 +1,28 @@
+services:
+  api:
+    build:
+      context: ./backend
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      DATABASE_URL: sqlite:////data/project_hq.db
+      NOTION_TOKEN: ${NOTION_TOKEN:-}
+      NOTION_PROJECTS_DATA_SOURCE_ID: ${NOTION_PROJECTS_DATA_SOURCE_ID:-}
+      NOTION_TASKS_DATA_SOURCE_ID: ${NOTION_TASKS_DATA_SOURCE_ID:-}
+      NOTION_IDEAS_DATA_SOURCE_ID: ${NOTION_IDEAS_DATA_SOURCE_ID:-}
+      NOTION_RESEARCH_DATA_SOURCE_ID: ${NOTION_RESEARCH_DATA_SOURCE_ID:-}
+      NOTION_DECISIONS_DATA_SOURCE_ID: ${NOTION_DECISIONS_DATA_SOURCE_ID:-}
+      NOTION_MILESTONES_DATA_SOURCE_ID: ${NOTION_MILESTONES_DATA_SOURCE_ID:-}
+    volumes:
+      - project_hq_data:/data
+  web:
+    build:
+      context: ./apps/web
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - api
+volumes:
+  project_hq_data:

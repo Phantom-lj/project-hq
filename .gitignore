@@ -1,0 +1,15 @@
+node_modules/
+.next/
+.env
+.env.local
+.venv/
+__pycache__/
+*.pyc
+*.db
+.DS_Store
+
+*.db-*
+*.sqlite*
+.env.*
+!.env.example
+*.tsbuildinfo
