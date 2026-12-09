@@ -1,34 +1,74 @@
-# Project HQ product roadmap
+# Project HQ launch checklist
+
+**Finish v0.5 collaboration next.** Complete the invite, handover, and account and workspace deletion flows before expanding the core product. Keep the app local until the release gates below pass.
+
+At each milestone, record the tests that ran, the results, and any remaining gaps in [BUILD_STATUS.md](BUILD_STATUS.md). Check off work when its exit criterion has been demonstrated. Review the results before approving the next milestone.
 
 ## v0.4.1 — Clean foundation
-- [x] Preserve original archive and remove bundled personal database and seeds
-- [x] Exclude secrets and build artifacts
-- [x] Add first-project and empty-task states
-- [x] Backend lifecycle regression test and safe project deletion
-- [x] Update setup and status documentation
-- [ ] Docker startup with the default SQLite volume
-- [ ] Modularize frontend and backend
 
-## v0.5 — Multi-user foundation
-- [x] v0.5.0 database foundation. PostgreSQL and SQLite, Alembic initialization, validated SQLite adoption, empty installs, and CRUD regression tests
-- [x] Clean frontend dependency installation, Next.js production build, and browser create, edit, and reload verification on v0.5.0
-- [x] Patch the frontend dependencies and validate create and update payloads against PostgreSQL column limits on v0.5.0
-- [x] Verify Docker Compose with PostgreSQL, including fresh migrations, empty dashboard, and data persistence after container recreation
-- [x] Local identity and sessions with self-hosted Keycloak, verified email, password recovery, and server-side session revocation
-- [x] Workspace selection, memberships, roles, and server-side tenant isolation with regression tests
-- [ ] Email invitations, ownership transfer, and account and workspace deletion
+- [x] Preserve the original archive, remove bundled personal data and seeds, and exclude secrets and generated files from Git.
+- [x] Add empty states, test the core record lifecycle, and protect projects with linked records from accidental deletion.
+
+## v0.5 — Multi-user foundation and collaboration
+
+- [x] Add PostgreSQL, versioned Alembic migrations, empty installs, and validated adoption of compatible legacy SQLite files.
+- [x] Build the patched frontend and verify fresh PostgreSQL startup and persistence after Docker Compose container recreation.
+- [x] Verify local Keycloak sign-in, email verification, password recovery, and session revocation.
+- [x] Add workspaces, owner/editor/viewer roles, and server-side isolation. Verify two accounts cannot access each other's data without membership.
+- [ ] Add email invitations with expiration, one-time acceptance, cancellation, and a check that the signed-in account matches the intended recipient.
+- [ ] Add ownership transfer and protect the last owner. Verify that removing a member or changing their role takes effect on the next request.
+- [ ] Add account and workspace deletion with clear confirmation, ownership handover where required, and tests for what data is removed or retained.
+- [ ] Decide how supported legacy records will be assigned to a workspace. Verify the chosen workflow on a backup copy with explicit owner selection.
+- [ ] Verify fresh startup and persistence with the default SQLite Compose volume.
+
+**Exit criterion.** Two disposable accounts can invite, join, collaborate, hand over ownership, and leave or remove a workspace. Tests cover expired invitations, unauthorized access, removed memberships, and safe deletion. [Phase 05 details](../PHASE_05.md)
 
 ## v0.6 — Core product
-- [ ] Onboarding, project/task lifecycle, assignments, dependencies, milestones, knowledge, comments, notifications, search, templates, import/export, accessibility
+
+- [ ] Build onboarding from a fresh account through the first workspace, project, and assigned task. Keep new installations empty by default.
+- [ ] Complete everyday project and task flows, including lifecycle states, assignees, milestones, due dates, and dependency validation.
+- [ ] Complete knowledge and collaboration flows for research, decisions, comments, notifications, and scoped search.
+- [ ] Add generic templates and workspace-scoped import and export. Validate inputs and make import failures recoverable without duplicate records.
+- [ ] Verify keyboard access, labels, contrast, responsive layouts, and clear loading, empty, and error states across the main flows.
+- [ ] Split large frontend and backend modules where it makes these workflows easier to test and maintain.
+
+**Exit criterion.** A new team in an unrelated domain can set up a workspace, run a project, find a decision, and export its records. Another workspace remains isolated throughout.
 
 ## v0.7 — Knowledge and integrations
-- [ ] Secure uploads, document processing/storage, workspace-specific Notion and Drive, sync conflict handling and jobs
+
+- [ ] Add workspace-scoped uploads and downloads, file validation, storage limits, and deletion of stored files and derived content.
+- [ ] Process and index documents through background jobs. Verify retry, cancellation, and duplicate handling.
+- [ ] Add workspace-specific Notion and Drive connections and credential storage. Verify that only an authorized member can connect, disconnect, or sync.
+- [ ] Verify live sync with disposable external data, including conflicts, retries, and revoked credentials. Keep each integration optional.
+
+**Exit criterion.** Two workspaces can process and search their own documents and use separate integration accounts. A failed or retried job neither duplicates published records nor crosses a workspace boundary.
 
 ## v0.8 — AI Copilot
-- [ ] LLM abstraction, embeddings/retrieval, citations, scoped memory, approvals, usage limits, prompt injection defenses
 
-## v0.9 — Production hardening
-- [ ] Automated tests, CI/CD, security audit, rate limits, backups, monitoring, staging, privacy and deletion workflows
+- [ ] Add a configurable model provider with per-workspace controls, timeouts, usage limits, and clear behavior when AI is disabled.
+- [ ] Retrieve workspace-authorized records and document excerpts. Show citations that an authorized user can open and verify.
+- [ ] Scope embeddings, conversation history, cached results, and any memory to the workspace. Propagate deletion to derived data.
+- [ ] Require explicit approval for actions that change records or send data to integrations. Test adversarial documents and unauthorized retrieval.
+
+**Exit criterion.** The assistant answers from authorized data, cites its sources, and handles missing evidence. Tests demonstrate that read-only users, hostile content, and requests for another workspace cannot bypass the permission checks.
+
+## v0.9 — Production readiness
+
+- [ ] Run backend, frontend, browser, migration, and two-account isolation tests automatically in CI using disposable data.
+- [ ] Verify a staging setup with production-style PostgreSQL, Keycloak, HTTPS, mail delivery, secrets, and restricted network access.
+- [ ] Review dependencies and authorization across direct record requests, uploads, jobs, search, AI, integrations, and administrator actions. Resolve launch-blocking findings.
+- [ ] Exercise backup and restore, migration rehearsal, rollback, rate limits, and recovery from degraded dependencies.
+- [ ] Set up operational monitoring, alerts, support ownership, and an incident response procedure. Verify that logs exclude credentials and private content.
+- [ ] Publish accurate user-facing privacy, retention, export, and deletion documentation. Verify the actual behavior in staging.
+
+**Exit criterion.** A clean staging install and a staging upgrade both pass. A restore has been demonstrated, the release has no open security or data-loss blockers, and the team can respond to an outage.
 
 ## v1.0 — Launch
-- [ ] Branding, documentation, optional demo, external beta, production deployment, support, optional billing
+
+- [ ] Run a controlled beta with representative teams. Triage feedback and fix onboarding, data integrity, and usability blockers.
+- [ ] Finish the product documentation, release notes, support entry point, and launch materials. Keep any demo data opt-in.
+- [ ] Decide whether billing belongs in the initial release. Test billing and cancellation if included.
+- [ ] Review staging evidence, beta results, known limitations, and the rollback plan. Record explicit approval before deploying publicly.
+- [ ] After approved launch, run production smoke tests and confirm that monitoring, backups, and the support workflow are active.
+
+**Completion criterion.** An approved release is available to its intended users, the core product works from onboarding through project completion and export, and operational checks and support ownership are documented. Additional integrations and enhancements can follow as separate milestones.
