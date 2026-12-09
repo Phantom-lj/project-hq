@@ -1,111 +1,143 @@
-from pydantic import BaseModel, Field, ConfigDict
-from typing import Optional
+from typing import Annotated
+
+from pydantic import BaseModel, Field
+from typing_extensions import TypedDict
+
+ProjectName = Annotated[str, Field(max_length=160)]
+RecordTitle = Annotated[str, Field(max_length=220)]
+ResearchTitle = Annotated[str, Field(max_length=260)]
+DecisionTitle = Annotated[str, Field(max_length=240)]
+ProjectId = Annotated[str, Field(max_length=36)]
+Status = Annotated[str, Field(max_length=30)]
+Priority = Annotated[str, Field(max_length=4)]
+Area = Annotated[str, Field(max_length=80)]
+Assignee = Annotated[str, Field(max_length=120)]
+DateText = Annotated[str, Field(max_length=20)]
+Category = Annotated[str, Field(max_length=80)]
+ResearchKind = Annotated[str, Field(max_length=50)]
+Tags = Annotated[str, Field(max_length=500)]
+Progress = Annotated[int, Field(ge=0, le=100)]
+IdeaScore = Annotated[int, Field(ge=1, le=10)]
+
 
 class ProjectCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=160)
+    name: ProjectName = Field(min_length=1)
     description: str = ""
-    status: str = "planning"
-    priority: str = "P2"
-    progress: int = Field(default=0, ge=0, le=100)
-    area: str = ""
+    status: Status = "planning"
+    priority: Priority = "P2"
+    progress: Progress = 0
+    area: Area = ""
     next_action: str = ""
-    target_date: str = ""
+    target_date: DateText = ""
     documents_url: str = ""
 
-class ProjectPatch(BaseModel):
-    name: Optional[str] = None
-    description: Optional[str] = None
-    status: Optional[str] = None
-    priority: Optional[str] = None
-    progress: Optional[int] = Field(default=None, ge=0, le=100)
-    area: Optional[str] = None
-    next_action: Optional[str] = None
-    target_date: Optional[str] = None
-    documents_url: Optional[str] = None
+
+# PATCH keys may be omitted. When present, each value must match its declared type.
+class ProjectPatch(TypedDict, total=False):
+    name: ProjectName
+    description: str
+    status: Status
+    priority: Priority
+    progress: Progress
+    area: Area
+    next_action: str
+    target_date: DateText
+    documents_url: str
+
 
 class TaskCreate(BaseModel):
-    title: str = Field(min_length=1, max_length=220)
+    title: RecordTitle = Field(min_length=1)
     description: str = ""
-    project_id: str
-    status: str = "Todo"
-    priority: str = "P2"
-    assignee: str = ""
-    due_date: str = ""
+    project_id: ProjectId
+    status: Status = "Todo"
+    priority: Priority = "P2"
+    assignee: Assignee = ""
+    due_date: DateText = ""
     depends_on: str = ""
     document_url: str = ""
 
-class TaskPatch(BaseModel):
-    title: Optional[str] = None
-    description: Optional[str] = None
-    project_id: Optional[str] = None
-    status: Optional[str] = None
-    priority: Optional[str] = None
-    assignee: Optional[str] = None
-    due_date: Optional[str] = None
-    depends_on: Optional[str] = None
-    document_url: Optional[str] = None
+
+class TaskPatch(TypedDict, total=False):
+    title: RecordTitle
+    description: str
+    project_id: ProjectId
+    status: Status
+    priority: Priority
+    assignee: Assignee
+    due_date: DateText
+    depends_on: str
+    document_url: str
+
 
 class IdeaCreate(BaseModel):
-    title: str = Field(min_length=1, max_length=220)
+    title: RecordTitle = Field(min_length=1)
     description: str = ""
-    category: str = "General"
-    status: str = "Inbox"
-    impact: int = Field(default=5, ge=1, le=10)
-    effort: int = Field(default=5, ge=1, le=10)
-    project_id: str = ""
+    category: Category = "General"
+    status: Status = "Inbox"
+    impact: IdeaScore = 5
+    effort: IdeaScore = 5
+    project_id: ProjectId = ""
 
-class IdeaPatch(BaseModel):
-    title: Optional[str] = None
-    description: Optional[str] = None
-    category: Optional[str] = None
-    status: Optional[str] = None
-    impact: Optional[int] = Field(default=None, ge=1, le=10)
-    effort: Optional[int] = Field(default=None, ge=1, le=10)
-    project_id: Optional[str] = None
+
+class IdeaPatch(TypedDict, total=False):
+    title: RecordTitle
+    description: str
+    category: Category
+    status: Status
+    impact: IdeaScore
+    effort: IdeaScore
+    project_id: ProjectId
+
 
 class ResearchCreate(BaseModel):
-    title: str = Field(min_length=1, max_length=260)
+    title: ResearchTitle = Field(min_length=1)
     url: str = ""
-    kind: str = "Article"
-    project_id: str = ""
+    kind: ResearchKind = "Article"
+    project_id: ProjectId = ""
     summary: str = ""
-    tags: str = ""
+    tags: Tags = ""
 
-class ResearchPatch(BaseModel):
-    title: Optional[str] = None
-    url: Optional[str] = None
-    kind: Optional[str] = None
-    project_id: Optional[str] = None
-    summary: Optional[str] = None
-    tags: Optional[str] = None
+
+class ResearchPatch(TypedDict, total=False):
+    title: ResearchTitle
+    url: str
+    kind: ResearchKind
+    project_id: ProjectId
+    summary: str
+    tags: Tags
+
 
 class DecisionCreate(BaseModel):
-    title: str = Field(min_length=1, max_length=240)
-    project_id: str = ""
+    title: DecisionTitle = Field(min_length=1)
+    project_id: ProjectId = ""
     context: str = ""
     chosen_option: str = ""
     rationale: str = ""
 
-class DecisionPatch(BaseModel):
-    title: Optional[str] = None
-    project_id: Optional[str] = None
-    context: Optional[str] = None
-    chosen_option: Optional[str] = None
-    rationale: Optional[str] = None
+
+class DecisionPatch(TypedDict, total=False):
+    title: DecisionTitle
+    project_id: ProjectId
+    context: str
+    chosen_option: str
+    rationale: str
+
 
 class MilestoneCreate(BaseModel):
-    title: str = Field(min_length=1, max_length=220)
-    project_id: str = ""
-    due_date: str = ""
-    status: str = "Planned"
+    title: RecordTitle = Field(min_length=1)
+    project_id: ProjectId = ""
+    due_date: DateText = ""
+    status: Status = "Planned"
     description: str = ""
 
-class MilestonePatch(BaseModel):
-    title: Optional[str] = None
-    project_id: Optional[str] = None
-    due_date: Optional[str] = None
-    status: Optional[str] = None
-    description: Optional[str] = None
+
+class MilestonePatch(TypedDict, total=False):
+    title: RecordTitle
+    project_id: ProjectId
+    due_date: DateText
+    status: Status
+    description: str
+
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)

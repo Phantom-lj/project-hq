@@ -1,0 +1,39 @@
+{
+  "realm": "project-hq",
+  "displayName": "Project HQ",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": true,
+  "registrationEmailAsUsername": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "verifyEmail": true,
+  "resetPasswordAllowed": true,
+  "bruteForceProtected": true,
+  "passwordPolicy": "length(12)",
+  "smtpServer": {
+    "host": "mailpit",
+    "port": "1025",
+    "from": "identity@project-hq.test"
+  },
+  "clients": [
+    {
+      "clientId": "project-hq",
+      "name": "Project HQ",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "frontchannelLogout": false,
+      "redirectUris": ["http://localhost:8082/api/auth/callback"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3080/",
+        "backchannel.logout.url": "http://api:8000/api/auth/backchannel-logout",
+        "backchannel.logout.session.required": "true"
+      }
+    }
+  ]
+}

@@ -5,10 +5,10 @@ Expected properties are conventional Notion property names matching the field la
 import os, re
 from datetime import datetime, timezone
 import httpx
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.models import Project, Task, Idea, ResearchItem, Decision, Milestone, NotionSyncMap
 from app.services import uid, as_dict, record_activity
+from app.workspace_data import owned_add, owned_get, owned_select
 
 API = "https://api.notion.com/v1"
 VERSION = "2026-03-11"
@@ -113,9 +113,9 @@ def sync_entity(db: Session, entity_type: str):
  stats={"entity_type":entity_type,"pulled":0,"pushed":0,"pushed_updates":0,"updated":0,"conflicts":[],"errors":[]}
  with httpx.Client(timeout=30) as client:
   pages=_fetch_all(client,data_source_id)
-  local=list(db.scalars(select(model)).all())
+  local=list(db.scalars(owned_select(db, model)).all())
   local_by_id={x.id:x for x in local}; local_by_title={str(getattr(x,title_field," ")).strip().casefold():x for x in local}
-  mapped={m.notion_page_id:m for m in db.scalars(select(NotionSyncMap).where(NotionSyncMap.entity_type==entity_type)).all()}
+  mapped={m.notion_page_id:m for m in db.scalars(owned_select(db, NotionSyncMap).where(NotionSyncMap.entity_type==entity_type)).all()}
   for page in pages:
    vals=_read_local_values(page,mapping); page_id=page["id"]
    link=mapped.get(page_id)
@@ -131,7 +131,7 @@ def sync_entity(db: Session, entity_type: str):
      # Local-only edits are pushed to the mapped Notion page.
      properties=_page_properties(obj,mapping)
      if model is Task:
-      project=db.get(Project,obj.project_id)
+      project=owned_get(db, Project,obj.project_id)
       if project: properties["Project"]={"rich_text":[{"text":{"content":project.name}}]}
      r=client.patch(f"{API}/pages/{page_id}",headers=_headers(),json={"properties":properties})
      if r.status_code>=400:
@@ -156,7 +156,7 @@ def sync_entity(db: Session, entity_type: str):
     payload["id"]=vals.get("_id") or uid()
     if model is Task:
      pname=_prop_read(page.get("properties",{}),"Project","rich_text")
-     projects=db.scalars(select(Project)).all()
+     projects=db.scalars(owned_select(db, Project)).all()
      matched=next((p for p in projects if p.name.casefold()==pname.casefold()),projects[0] if projects else None)
      if not matched: stats["errors"].append(f"Skipped task '{vals.get('title','')}' because no local project exists"); continue
      payload["project_id"]=matched.id
@@ -166,25 +166,25 @@ def sync_entity(db: Session, entity_type: str):
     if model is Milestone: payload.setdefault("project_id",""); payload.setdefault("status","Planned"); payload.setdefault("description","")
     if model is Project: payload.setdefault("status","planning"); payload.setdefault("priority","P2"); payload.setdefault("progress",0); payload.setdefault("area",""); payload.setdefault("next_action",""); payload.setdefault("target_date",""); payload.setdefault("documents_url","")
     if model is Task: payload.setdefault("description",""); payload.setdefault("status","Todo"); payload.setdefault("priority","P2"); payload.setdefault("assignee",""); payload.setdefault("due_date",""); payload.setdefault("depends_on",""); payload.setdefault("document_url","")
-    obj=model(**payload); db.add(obj); db.flush(); local_by_id[obj.id]=obj; local_by_title[str(getattr(obj,title_field,"")).strip().casefold()]=obj; stats["pulled"]+=1
-   sync=link or db.scalar(select(NotionSyncMap).where(NotionSyncMap.entity_type==entity_type,NotionSyncMap.local_id==obj.id))
-   if not sync: db.add(NotionSyncMap(id=uid(),entity_type=entity_type,local_id=obj.id,notion_page_id=page_id,notion_url=page.get("url",""),synced_at=datetime.now(timezone.utc)))
+    obj=model(**payload); owned_add(db, obj); db.flush(); local_by_id[obj.id]=obj; local_by_title[str(getattr(obj,title_field,"")).strip().casefold()]=obj; stats["pulled"]+=1
+   sync=link or db.scalar(owned_select(db, NotionSyncMap).where(NotionSyncMap.entity_type==entity_type,NotionSyncMap.local_id==obj.id))
+   if not sync: owned_add(db, NotionSyncMap(id=uid(),entity_type=entity_type,local_id=obj.id,notion_page_id=page_id,notion_url=page.get("url",""),synced_at=datetime.now(timezone.utc)))
    else: sync.local_id=obj.id; sync.notion_page_id=page_id; sync.notion_url=page.get("url",""); sync.synced_at=datetime.now(timezone.utc)
   db.flush()
   # Push local records that do not yet have a mapped Notion page.
-  mapped_ids={m.local_id for m in db.scalars(select(NotionSyncMap).where(NotionSyncMap.entity_type==entity_type)).all()}
-  for obj in db.scalars(select(model)).all():
+  mapped_ids={m.local_id for m in db.scalars(owned_select(db, NotionSyncMap).where(NotionSyncMap.entity_type==entity_type)).all()}
+  for obj in db.scalars(owned_select(db, model)).all():
    if obj.id in mapped_ids: continue
    title=str(getattr(obj,title_field,"")).strip()
    if not title: continue
    properties=_page_properties(obj,mapping)
    if model is Task:
-    project=db.get(Project,obj.project_id)
+    project=owned_get(db, Project,obj.project_id)
     if project: properties["Project"]={"rich_text":[{"text":{"content":project.name}}]}
    r=client.post(f"{API}/pages",headers=_headers(),json={"parent":{"type":"data_source_id","data_source_id":data_source_id},"properties":properties})
    if r.status_code>=400:
     stats["errors"].append(f"Could not push '{title}': {r.text[:240]}"); continue
-   page=r.json(); db.add(NotionSyncMap(id=uid(),entity_type=entity_type,local_id=obj.id,notion_page_id=page["id"],notion_url=page.get("url",""),synced_at=datetime.now(timezone.utc))); stats["pushed"]+=1
-  db.commit()
+   page=r.json(); owned_add(db, NotionSyncMap(id=uid(),entity_type=entity_type,local_id=obj.id,notion_page_id=page["id"],notion_url=page.get("url",""),synced_at=datetime.now(timezone.utc))); stats["pushed"]+=1
  record_activity(db,"synced","notion",entity_type,f"Notion sync for {entity_type}: {stats['pulled']} pulled, {stats['pushed']} created, {stats['pushed_updates']} local updates pushed, {len(stats['conflicts'])} conflicts")
+ db.commit()
  return stats

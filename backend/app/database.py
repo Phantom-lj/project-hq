@@ -1,49 +1,58 @@
 import os
+from pathlib import Path
+
+from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
+from dotenv import load_dotenv
 from sqlalchemy import create_engine
+from sqlalchemy.engine import Engine, URL, make_url
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./project_hq.db")
-connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
-engine = create_engine(DATABASE_URL, connect_args=connect_args, future=True)
-SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+load_dotenv(BACKEND_DIR.parent / ".env")
+
+
+def database_url() -> URL:
+    default_url = URL.create("sqlite", database=str(BACKEND_DIR / "project_hq.db"))
+    url = make_url(os.getenv("DATABASE_URL") or default_url)
+    if url.drivername == "postgresql":
+        url = url.set(drivername="postgresql+psycopg")
+    return url
+
+
+def make_engine(url: URL) -> Engine:
+    if url.get_backend_name() == "sqlite":
+        return create_engine(url, connect_args={"check_same_thread": False})
+    return create_engine(url, pool_pre_ping=True)
+
+
+def migration_config() -> Config:
+    return Config(str(BACKEND_DIR / "alembic.ini"))
+
+
+def verify_database_revision(engine: Engine) -> None:
+    instructions = "Run the database setup steps in README.md before starting the API."
+    url = engine.url
+    if (url.get_backend_name() == "sqlite" and url.database not in (None, "", ":memory:")
+            and url.query.get("uri") != "true" and not Path(url.database).is_file()):
+        raise RuntimeError(f"The SQLite database file has not been initialized. {instructions}")
+
+    expected = set(ScriptDirectory.from_config(migration_config()).get_heads())
+    with engine.connect() as connection:
+        actual = set(MigrationContext.configure(connection).get_current_heads())
+    if actual != expected:
+        raise RuntimeError(f"The database revision does not match this release. {instructions}")
+
+
+engine = make_engine(database_url())
+SessionLocal = sessionmaker(bind=engine, autoflush=False)
+
 
 class Base(DeclarativeBase):
     pass
 
-def migrate_schema():
-    # Safe additive migrations for users upgrading from v0.2 SQLite databases.
-    if DATABASE_URL.startswith("sqlite"):
-        from sqlalchemy import inspect, text
-        inspector = inspect(engine)
-        with engine.begin() as conn:
-            if "projects" in inspector.get_table_names():
-                cols = {c["name"] for c in inspector.get_columns("projects")}
-                if "documents_url" not in cols:
-                    conn.execute(text("ALTER TABLE projects ADD COLUMN documents_url TEXT DEFAULT ''"))
-            if "tasks" in inspector.get_table_names():
-                cols = {c["name"] for c in inspector.get_columns("tasks")}
-                if "depends_on" not in cols:
-                    conn.execute(text("ALTER TABLE tasks ADD COLUMN depends_on TEXT DEFAULT ''"))
-                if "document_url" not in cols:
-                    conn.execute(text("ALTER TABLE tasks ADD COLUMN document_url TEXT DEFAULT ''"))
-                if "updated_at" not in cols:
-                    conn.execute(text("ALTER TABLE tasks ADD COLUMN updated_at DATETIME"))
-                    conn.execute(text("UPDATE tasks SET updated_at = created_at WHERE updated_at IS NULL"))
-            for table in ("ideas", "research", "decisions", "milestones"):
-                if table in inspector.get_table_names():
-                    cols = {c["name"] for c in inspector.get_columns(table)}
-                    if table == "milestones" and "created_at" not in cols:
-                        conn.execute(text("ALTER TABLE milestones ADD COLUMN created_at DATETIME"))
-                        conn.execute(text("UPDATE milestones SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL"))
-                        cols.add("created_at")
-                    if "updated_at" not in cols:
-                        conn.execute(text(f"ALTER TABLE {table} ADD COLUMN updated_at DATETIME"))
-                        if "created_at" in cols:
-                            conn.execute(text(f"UPDATE {table} SET updated_at = created_at WHERE updated_at IS NULL"))
 
 def get_db():
-    db = SessionLocal()
-    try:
+    with SessionLocal() as db:
         yield db
-    finally:
-        db.close()

@@ -1,0 +1,23 @@
+services:
+  api:
+    environment:
+      DATABASE_URL: ${PROJECT_HQ_POSTGRES_URL:?Set PROJECT_HQ_POSTGRES_URL for Compose PostgreSQL}
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: project_hq
+      POSTGRES_USER: project_hq
+      POSTGRES_PASSWORD: ${PROJECT_HQ_POSTGRES_PASSWORD:?Set PROJECT_HQ_POSTGRES_PASSWORD for Compose PostgreSQL}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "project_hq", "-d", "project_hq"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    volumes:
+      - project_hq_postgres_data:/var/lib/postgresql/data
+
+volumes:
+  project_hq_postgres_data:

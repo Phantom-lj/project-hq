@@ -1,6 +1,6 @@
 # Project HQ v0.3 — Real Notion integration setup
 
-Project HQ talks to the Notion REST API from the FastAPI backend. The token is never sent to the browser. Mapped records sync in both directions using edit timestamps; if both sides changed since the last sync, Notion wins and the conflict is reported. SQLite remains the local working cache and fallback.
+Project HQ talks to the Notion REST API from the FastAPI backend. The token stays in the backend. Mapped records sync in both directions using edit timestamps. If both sides changed since the last sync, Notion wins and the conflict is reported. Project HQ stores records and Notion mappings in its configured database.
 
 ## 1. Create and share the integration
 
@@ -91,7 +91,7 @@ Endpoints:
 ## Sync behavior and limitations
 
 - One Notion database per entity type is supported.
-- Existing mapped pages are pulled into SQLite; local records with no mapping are created in Notion.
+- Existing mapped pages are pulled into Project HQ's database. Local records with no mapping are created in Notion.
 - Mapped records sync in both directions when edit timestamps indicate which side changed. If both local and Notion changed since the last sync, Notion wins and the conflict is reported; review that result before continuing.
 - Sync is manual in this release. No background polling or webhooks are configured.
 - Project-to-task relation is represented as a `Project` rich-text name, not a Notion relation property. Tasks imported without an existing mapping are attached to a local project with a matching name; if none matches, the first local project is used.

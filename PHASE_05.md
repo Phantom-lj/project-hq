@@ -1,18 +1,33 @@
 # v0.5 multi-user foundation — implementation plan
 
-Baseline: user reports frontend/backend running; health screenshot confirms v0.4.1 and zero projects/tasks/ideas. Production build, Docker and browser CRUD are not yet verified. No v0.5 implementation has been completed.
+v0.5.0 includes the database, identity, and workspace authorization milestones. See [build status](docs/BUILD_STATUS.md) for verification evidence.
 
 ## 0. Baseline verification
-Run existing backend tests, npm production build, and browser CRUD if available. Record actual results. Inspect Git status and ignore rules; preserve original data. Do not proceed through failing regression tests without addressing or documenting them.
+- [x] Confirm clean Git baseline and ignored local environment, SQLite database, and generated dependencies.
+- [x] Run the original backend regression before making changes.
+- [x] Run the baseline frontend production build and fix its TypeScript error in this milestone.
+- [x] Exercise browser project and task behavior on the milestone build against a disposable database.
 
 ## 1. Database foundation (first implementation milestone)
-Inspect models, database initialization, requirements and Docker configuration. Propose PostgreSQL + psycopg and Alembic setup, keeping SQLite for isolated tests if compatible. Establish explicit initial migration and fresh PostgreSQL setup; do not silently stamp or destroy existing databases. Replace production startup schema mutation with explicit migration workflow. Test fresh migration, repeat upgrade, and CRUD regression on PostgreSQL. Document setup and rollback. Stop and report before authentication.
+- [x] Support PostgreSQL through Psycopg and retain SQLite for local use and tests.
+- [x] Create revision `0001` and require an explicit migration before API startup.
+- [x] Validate and adopt the existing SQLite schema on a backup copy.
+- [x] Verify empty installations, repeat upgrades, schema consistency, and CRUD on SQLite and PostgreSQL.
+- [x] Document local setup, Compose setup, and rollback.
+- [x] Verify Docker Compose with the PostgreSQL override, including clean startup and persistence after container recreation.
+- [ ] Verify Docker startup with the default SQLite volume.
 
 ## 2. Identity and sessions
-Choose established authentication approach with user approval. Implement registration, login, logout, secure sessions, password recovery and verification as applicable. Add security tests and UI. Do not expose publicly.
+- [x] User approved self-hosted Keycloak.
+- [x] Add local registration, email verification, sign-in, sign-out, password recovery, and expiring Project HQ sessions.
+- [x] Verify disposable accounts in the Keycloak and Mailpit Compose sandbox with separate PostgreSQL storage.
+- [x] Test invalid callbacks, expired sessions, sign-out, and server-side denial of project-data routes in identity mode.
 
 ## 3. Workspaces and authorization
-Add workspace/membership models and roles. Scope all records and every endpoint including overview, search, activity, health counts, AI and Notion. Validate relationships within tenant; enforce authorization server-side. Disable unsafe integrations until scoped. Test two independent users and direct-ID attacks, role restrictions and cross-tenant writes. Design safe migration for existing records with explicit ownership.
+- [x] Create workspaces and memberships with owner, editor, and viewer roles.
+- [x] Enforce membership and role on project data, overview, search, activity, health counts, and local AI. Block Notion in workspace mode.
+- [x] Verify isolation, rejected cross-workspace links, and membership revocation with two disposable accounts.
+- [x] Preserve existing records as unassigned and guard against a downgrade that would expose workspace rows.
 
 ## 4. Collaboration and release gate
-Workspace switching, invitations, account/workspace deletion, role management, end-to-end tests, documentation. No public deployment until security and operational readiness gates pass.
+Email invitations, ownership transfer, account and workspace deletion, broader end-to-end tests, and release readiness. Keep the app local until security and operational readiness gates pass.

@@ -1,12 +1,29 @@
-# Architecture — Project HQ v0.4
+# Architecture — Project HQ v0.5.0
 
 ## Current implementation
 
-Next.js UI → FastAPI → SQLAlchemy models/services → SQLite local persistence.
+Next.js renders the UI and sends HTTP requests to FastAPI. FastAPI validates the request, opens a SQLAlchemy session for it, and returns records as JSON. SQLAlchemy maps Python objects to rows and sends SQL to SQLite or to PostgreSQL through Psycopg. Both databases use the same application models.
 
 Core domains: Projects, Tasks, Ideas, Research, Decisions, Milestones, Activity, and Notion sync mappings.
 
-The frontend never talks directly to Notion. The backend uses the Notion REST API with the current data-source endpoints (`Notion-Version: 2026-03-11`). Each configured Notion data source is mapped to one local entity type.
+## Database setup and runtime
+
+- Both Alembic and FastAPI read `DATABASE_URL` from the process environment or the root `.env`. SQLite is the default.
+- Alembic revision `0001` records the eight existing application tables, their indexes, and the task-to-project foreign key. It creates an empty schema and records the applied revision in `alembic_version`.
+- On startup, FastAPI reads the database revision and compares it with the migration files bundled with the release. A new or outdated database needs an explicit setup command before the API will accept requests.
+- The existing SQLite adoption workflow compares the schema before writing the version marker. Local PostgreSQL and Compose PostgreSQL each use separate storage from SQLite.
+
+## Identity and sessions
+
+In the local identity sandbox, Keycloak handles credentials and sends email to Mailpit. FastAPI verifies the OpenID Connect callback and uses migration `0002` to persist hashed session identifiers. Migration `0003` links new sessions to stable Project HQ accounts identified by Keycloak issuer and subject. See the [identity sandbox](IDENTITY.md) for ports, setup, and account flows.
+
+## Workspace authorization
+
+On each data request, FastAPI checks the signed-in account and its membership in the selected workspace. SQLAlchemy queries and writes use that authorized workspace ID. This includes relationships, aggregate counts, activity, search, and the local AI helper. Legacy single-user mode uses only rows without a workspace. Notion remains a legacy-mode integration until its configuration and credentials are scoped to workspaces. See the [workspace guide](WORKSPACES.md) for roles and migration details.
+
+## Notion integration
+
+FastAPI calls the Notion REST API (`Notion-Version: 2026-03-11`) and stores a mapping for each configured entity type in the application database. The browser only calls FastAPI.
 
 ## Notion sync policy
 

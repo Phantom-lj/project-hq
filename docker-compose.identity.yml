@@ -1,0 +1,44 @@
+# Local identity sandbox. Use together with docker-compose.postgres.yml.
+services:
+  api:
+    ports: !override
+      - "127.0.0.1:8082:8000"
+    volumes: !reset []
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment:
+      PROJECT_HQ_AUTH_MODE: keycloak
+      PROJECT_HQ_WEB_ORIGIN: http://localhost:3080
+      PROJECT_HQ_API_ORIGIN: http://localhost:8082
+      CORS_ORIGINS: http://localhost:3080
+      KEYCLOAK_ISSUER: http://localhost:8081/realms/project-hq
+      KEYCLOAK_BACKCHANNEL_ISSUER: http://keycloak:8080/realms/project-hq
+      PROJECT_HQ_SIGNIN_SECRET: ${PROJECT_HQ_SIGNIN_SECRET:?Set a random secret for local sign-in}
+      NOTION_TOKEN: ""
+  web:
+    ports: !override
+      - "127.0.0.1:3080:3000"
+    build:
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8082
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_HOSTNAME: http://localhost:8081
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: local-admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set a local Keycloak administrator password}
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - project_hq_keycloak_data:/opt/keycloak/data
+      - ./infra/keycloak/project-hq-realm.json:/opt/keycloak/data/import/project-hq-realm.json:ro
+    depends_on:
+      - mailpit
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    ports:
+      - "127.0.0.1:8025:8025"
+
+volumes:
+  project_hq_keycloak_data:

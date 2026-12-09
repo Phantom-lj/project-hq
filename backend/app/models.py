@@ -1,12 +1,16 @@
 from datetime import datetime, timezone
-from sqlalchemy import String, Text, Integer, DateTime, ForeignKey
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from app.database import Base
 
 def now_utc():
     return datetime.now(timezone.utc)
 
-class Project(Base):
+class WorkspaceOwned:
+    workspace_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("workspaces.id"), index=True)
+
+
+class Project(WorkspaceOwned, Base):
     __tablename__ = "projects"
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     name: Mapped[str] = mapped_column(String(160), index=True)
@@ -21,7 +25,7 @@ class Project(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
 
-class Task(Base):
+class Task(WorkspaceOwned, Base):
     __tablename__ = "tasks"
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     title: Mapped[str] = mapped_column(String(220), index=True)
@@ -36,7 +40,7 @@ class Task(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
 
-class Idea(Base):
+class Idea(WorkspaceOwned, Base):
     __tablename__ = "ideas"
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     title: Mapped[str] = mapped_column(String(220), index=True)
@@ -49,7 +53,7 @@ class Idea(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
 
-class ResearchItem(Base):
+class ResearchItem(WorkspaceOwned, Base):
     __tablename__ = "research"
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     title: Mapped[str] = mapped_column(String(260), index=True)
@@ -61,7 +65,7 @@ class ResearchItem(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
 
-class Decision(Base):
+class Decision(WorkspaceOwned, Base):
     __tablename__ = "decisions"
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     title: Mapped[str] = mapped_column(String(240), index=True)
@@ -72,7 +76,7 @@ class Decision(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
 
-class Milestone(Base):
+class Milestone(WorkspaceOwned, Base):
     __tablename__ = "milestones"
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     title: Mapped[str] = mapped_column(String(220), index=True)
@@ -83,7 +87,7 @@ class Milestone(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)
 
-class Activity(Base):
+class Activity(WorkspaceOwned, Base):
     __tablename__ = "activity"
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     action: Mapped[str] = mapped_column(String(100))
@@ -93,7 +97,7 @@ class Activity(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
 
 
-class NotionSyncMap(Base):
+class NotionSyncMap(WorkspaceOwned, Base):
     __tablename__ = "notion_sync_map"
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     entity_type: Mapped[str] = mapped_column(String(50), index=True)
@@ -101,3 +105,43 @@ class NotionSyncMap(Base):
     notion_page_id: Mapped[str] = mapped_column(String(36), unique=True, index=True)
     notion_url: Mapped[str] = mapped_column(Text, default="")
     synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+
+class IdentitySession(Base):
+    __tablename__ = "identity_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    provider_session_id: Mapped[str] = mapped_column(String(255), index=True)
+    subject: Mapped[str] = mapped_column(String(255))
+    email: Mapped[str] = mapped_column(String(255))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    account_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("identity_accounts.id", name="fk_identity_sessions_account")
+    )
+
+
+class IdentityAccount(Base):
+    __tablename__ = "identity_accounts"
+    __table_args__ = (UniqueConstraint("issuer", "subject", name="uq_identity_accounts_issuer_subject"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    issuer: Mapped[str] = mapped_column(Text)
+    subject: Mapped[str] = mapped_column(String(255))
+
+
+class Workspace(Base):
+    __tablename__ = "workspaces"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(160))
+
+
+class WorkspaceMembership(Base):
+    __tablename__ = "workspace_memberships"
+    __table_args__ = (
+        CheckConstraint("role IN ('owner', 'editor', 'viewer')", name="ck_workspace_memberships_role"),
+    )
+
+    workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id"), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(36), ForeignKey("identity_accounts.id"), primary_key=True, index=True)
+    role: Mapped[str] = mapped_column(String(10))
