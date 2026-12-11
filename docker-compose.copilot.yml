@@ -1,0 +1,42 @@
+# Add this override to the local identity sandbox.
+x-ollama: &ollama
+  image: ollama/ollama:0.40.21
+  volumes:
+    - project_hq_ollama_models:/root/.ollama
+  environment:
+    OLLAMA_NO_CLOUD: "1"
+    OLLAMA_NUM_PARALLEL: "1"
+    OLLAMA_MAX_QUEUE: "4"
+    PROJECT_HQ_COPILOT_MODEL: ${PROJECT_HQ_COPILOT_MODEL:-qwen2.5:1.5b}
+
+services:
+  api:
+    environment:
+      PROJECT_HQ_COPILOT_MODEL: ${PROJECT_HQ_COPILOT_MODEL:-qwen2.5:1.5b}
+    networks: [default, copilot]
+  ollama:
+    <<: *ollama
+    networks: [copilot]
+  ollama-download:
+    <<: *ollama
+    profiles: [model-download]
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        export OLLAMA_HOST=127.0.0.1:11434
+        ollama serve &
+        trap 'kill $! 2>/dev/null || true' EXIT
+        attempts=0
+        until ollama list >/dev/null 2>&1; do
+          attempts=$$((attempts + 1))
+          if [ "$$attempts" -ge 30 ]; then exit 1; fi
+          sleep 1
+        done
+        ollama pull "$$PROJECT_HQ_COPILOT_MODEL"
+
+networks:
+  copilot:
+    internal: true
+
+volumes:
+  project_hq_ollama_models:

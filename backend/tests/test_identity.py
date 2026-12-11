@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app import main
 from app.database import get_db, make_engine, migration_config
 from app.identity import FLOW_COOKIE, LOGOUT_EVENT, SESSION_COOKIE, identity_settings, token_hash
-from app.models import IdentitySession, Project, now_utc
+from app.models import IdentitySession, Project, Task, now_utc
 
 API = "http://localhost:8082"
 WEB = "http://localhost:3080"
@@ -158,6 +158,104 @@ class IdentityTest(unittest.TestCase):
         logout = self.signed(jti="logout-event", events={LOGOUT_EVENT: {}})
         self.assertEqual(self.client.post(endpoint, data={"logout_token": logout}).status_code, 200)
         self.assertIsNone(self.client.get("/api/auth/session").json()["identity"])
+
+    def test_copilot_checks_scope_and_uses_read_only_project_context(self):
+        owner = self.client
+        viewer = self.enterContext(TestClient(main.app, base_url=API, follow_redirects=False))
+        guest = self.enterContext(TestClient(main.app, base_url=API))
+        self.callback(self.start_flow(owner), client=owner, sub="copilot-owner")
+        self.callback(self.start_flow(viewer), client=viewer, sub="copilot-viewer")
+        viewer_id = viewer.get("/api/auth/session").json()["identity"]["account_id"]
+        origin = {"Origin": WEB}
+        workspace = owner.post("/api/workspaces", headers=origin, json={"name": "Copilot fixture"}).json()["id"]
+        other = viewer.post("/api/workspaces", headers=origin, json={"name": "Other fixture"}).json()["id"]
+        headers = {**origin, "X-Workspace-ID": workspace}
+        other_headers = {**origin, "X-Workspace-ID": other}
+        project = owner.post("/api/projects", headers=headers, json={
+            "name": "Community garden",
+            "documents_url": "https://example.test/private-doc",
+        }).json()["id"]
+        unrelated = owner.post("/api/projects", headers=headers, json={"name": "Unrelated project"}).json()["id"]
+        task = owner.post("/api/tasks", headers=headers, json={
+            "project_id": project, "title": "Confirm venue", "status": "Blocked", "priority": "P0",
+            "assignee": "private-name", "document_url": "https://example.test/private-task-doc",
+        }).json()["id"]
+        with Session(self.engine) as db:
+            db.add_all([
+                Task(id="follow-up", workspace_id=workspace, project_id=project, title="Send invitations", depends_on=task),
+                Task(id="unrelated", workspace_id=workspace, project_id=unrelated, title="Unrelated task"),
+                # Even an inconsistent imported row must stay in its own workspace.
+                Task(id="foreign", workspace_id=other, project_id=project, title="Foreign task"),
+                *(Task(id=f"done-{index}", workspace_id=workspace, project_id=project,
+                       title=f"Finished task {index}", status="Done") for index in range(18)),
+            ])
+            db.commit()
+        self.assertEqual(owner.post(f"/api/workspaces/{workspace}/members", headers=origin, json={
+            "account_id": viewer_id, "role": "viewer",
+        }).status_code, 201)
+
+        path = "/api/copilot/ask"
+        payload = {"project_id": project, "intent": "summary"}
+        with patch.dict(os.environ, {"PROJECT_HQ_COPILOT_MODEL": ""}):
+            self.assertEqual(owner.get("/api/copilot/status", headers=headers).json(), {"enabled": False})
+            self.assertEqual(owner.post(path, headers=headers, json=payload).status_code, 503)
+        with (
+            patch.dict(os.environ, {"PROJECT_HQ_COPILOT_MODEL": "qwen2.5:1.5b"}),
+            patch("app.copilot.generate_answer", return_value="Review the venue.") as generate,
+        ):
+            self.assertEqual(owner.get("/api/copilot/status", headers=headers).json(), {"enabled": True})
+            self.assertEqual(guest.post(path, headers=headers, json=payload).status_code, 401)
+            self.assertEqual(owner.post(path, headers=origin, json=payload).status_code, 403)
+            self.assertEqual(viewer.post(path, headers={"X-Workspace-ID": workspace}, json=payload).status_code, 403)
+            self.assertEqual(viewer.post(path, headers=other_headers, json=payload).status_code, 404)
+            self.assertEqual(owner.post(path, headers=other_headers, json=payload).status_code, 404)
+            self.assertEqual(owner.post(path, headers=headers, json={**payload, "intent": "create"}).status_code, 422)
+            self.assertEqual(owner.post(path, headers=headers, json={**payload, "tools": []}).status_code, 422)
+            generate.assert_not_called()
+
+            before = owner.get(f"/api/projects/{project}/workspace", headers=headers).json()
+            activity = owner.get("/api/activity", headers=headers).json()
+            for intent in ("summary", "suggestions", "priorities", "blockers"):
+                with self.subTest(intent=intent):
+                    response = viewer.post(path, headers=headers, json={**payload, "intent": intent})
+                    self.assertEqual(response.status_code, 200, response.text)
+                    self.assertEqual(response.json()["answer"], "Review the venue.")
+                    self.assertEqual(response.headers["cache-control"], "no-store")
+                    source = response.json()["source"]
+                    self.assertEqual(source["project"], "Community garden")
+                    self.assertEqual(source["total_tasks"], 20)
+                    self.assertEqual(len(source["included_tasks"]), 0 if intent == "summary" else 16)
+                    if intent == "blockers":
+                        self.assertEqual(response.json()["facts"], [
+                            "Confirm venue is marked blocked.",
+                            "Send invitations depends on Confirm venue (Blocked).",
+                        ])
+                    if intent == "summary":
+                        self.assertIn("2 open · 1 blocked · 20 total tasks", response.json()["facts"])
+                    _, actual_intent, context = generate.call_args.args
+                    self.assertEqual(actual_intent, intent)
+                    self.assertEqual(context["task_counts"], {"total": 20, "open": 2, "blocked": 1})
+                    tasks = context["tasks"]
+                    self.assertEqual(tasks[0]["title"], "Confirm venue")
+                    self.assertEqual(tasks[1]["prerequisites"], [{"title": "Confirm venue", "status": "Blocked"}])
+                    for excluded in ("Foreign task", "Unrelated task", "private-name", "example.test", workspace):
+                        self.assertNotIn(excluded, str(context))
+
+            self.assertEqual(owner.get(f"/api/projects/{project}/workspace", headers=headers).json(), before)
+            self.assertEqual(owner.get("/api/activity", headers=headers).json(), activity)
+            self.assertEqual(viewer.patch(f"/api/tasks/{task}", headers=headers, json={"status": "Done"}).status_code, 403)
+            for failure, code in ((httpx.ReadTimeout("timeout"), 504), (httpx.ConnectError("offline"), 503),
+                                  (ValueError("invalid response"), 502)):
+                generate.side_effect = failure
+                response = viewer.post(path, headers=headers, json=payload)
+                self.assertEqual(response.status_code, code, response.text)
+                self.assertNotIn(str(failure), response.json()["detail"])
+            self.assertEqual(owner.delete(
+                f"/api/workspaces/{workspace}/members/{viewer_id}", headers=origin,
+            ).status_code, 204)
+            generate.reset_mock()
+            self.assertEqual(viewer.post(path, headers=headers, json=payload).status_code, 404)
+            generate.assert_not_called()
 
     def test_two_accounts_workspace_isolation_and_role_changes(self):
         alice = self.client

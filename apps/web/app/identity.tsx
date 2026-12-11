@@ -9,7 +9,7 @@ type Session =
 
 export function IdentityGate({ api, renderDashboard }: {
   api: string;
-  renderDashboard: (workspace?: Workspace) => ReactNode;
+  renderDashboard: (workspace?: Workspace, controls?: ReactNode, members?: ReactNode) => ReactNode;
 }) {
   const [session, setSession] = useState<Session>();
   const [error, setError] = useState(false);
@@ -54,7 +54,7 @@ export function IdentityGate({ api, renderDashboard }: {
         ) : (
           <>
             {signInFailed && <p role="alert">Sign-in could not be completed. Try again.</p>}
-            <p>Sign in with Keycloak to test your local Project HQ account.</p>
+            <p>Sign in to open your Project HQ workspaces.</p>
             <a className="btn primary" href={`${api}/api/auth/login`}>Continue to sign in</a>
           </>
         )}

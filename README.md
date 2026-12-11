@@ -139,6 +139,8 @@ Compose publishes the API and web ports on loopback. PostgreSQL is reachable by 
 
 Run the [Keycloak identity sandbox](docs/IDENTITY.md) to test disposable accounts with a separate PostgreSQL volume. The [workspace guide](docs/WORKSPACES.md) covers creating a workspace, sharing it with an existing account, and the owner, editor, and viewer permissions.
 
+The optional [local Copilot](docs/COPILOT.md) uses Ollama for project summaries, task suggestions, priorities, and blocker analysis.
+
 ## Adopt an existing SQLite database
 
 1. Stop the backend and back up the SQLite database. For the documented local setup, copy `backend/project_hq.db` to a safe location while the backend is stopped. If your database uses SQLite WAL mode, use SQLite's backup facility to include committed data in the WAL.
@@ -181,6 +183,8 @@ Create and update requests return HTTP 422 with the field name when a value exce
 - Sync never deletes Notion pages, and there is no automatic background sync in this release.
 
 ## Clean start and verification
+
+Use the [manual test guide](docs/MANUAL_TESTING.md) to repeat the SQLite, signed-in workflow, workspace isolation, and Copilot checks with disposable data.
 
 Fresh migrations create empty tables. Create a project from the dashboard and add a task in the project workspace. Refresh to verify persistence. To test deletion, use records you created for the verification. Remove the test task before deleting its project because the API blocks deletion of projects with linked records. Keep the application bound to loopback until the release readiness checks are complete.
 

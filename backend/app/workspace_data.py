@@ -12,6 +12,20 @@ def get_data_db(
     db: Session = Depends(get_db),
     workspace_id: str | None = Header(default=None, alias="X-Workspace-ID", max_length=36),
 ) -> Session:
+    return scope_workspace(request, db, workspace_id)
+
+
+def get_copilot_db(
+    request: Request,
+    db: Session = Depends(get_db),
+    workspace_id: str | None = Header(default=None, alias="X-Workspace-ID", max_length=36),
+) -> Session:
+    return scope_workspace(request, db, workspace_id, read_only=True)
+
+
+def scope_workspace(
+    request: Request, db: Session, workspace_id: str | None, *, read_only: bool = False
+) -> Session:
     settings = identity_settings()
     if settings is None:
         db.info["workspace_id"] = None
@@ -20,13 +34,15 @@ def get_data_db(
     session = require_session(request, db)
     if not workspace_id:
         raise HTTPException(403, "Select a workspace.")
-    write = request.method not in {"GET", "HEAD", "OPTIONS"}
+    unsafe_method = request.method not in {"GET", "HEAD", "OPTIONS"}
+    if unsafe_method:
+        require_write_origin(request, settings)
+    write = unsafe_method and not read_only
     membership = select(WorkspaceMembership).where(
         WorkspaceMembership.workspace_id == workspace_id,
         WorkspaceMembership.account_id == session.account_id,
     )
     if write:
-        require_write_origin(request, settings)
         membership = membership.with_for_update(read=True)
     member = db.scalar(membership)
     if member is None:

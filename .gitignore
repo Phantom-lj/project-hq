@@ -13,3 +13,9 @@ __pycache__/
 .env.*
 !.env.example
 *.tsbuildinfo
+
+# Local private keys and credential containers
+*.key
+*.pem
+*.p12
+*.pfx

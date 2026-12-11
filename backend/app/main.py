@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import desc, func
 
+from app.copilot import router as copilot_router
 from app.database import engine, verify_database_revision
 from app.identity import identity_settings, require_legacy_notion, router as identity_router
 from app.models import Project, Task, Idea, ResearchItem, Decision, Milestone, Activity
@@ -337,5 +338,6 @@ def ai_chat(payload: ChatRequest, db: Session = Depends(get_data_db)):
 
 app.include_router(identity_router)
 app.include_router(workspace_router)
+app.include_router(copilot_router)
 app.include_router(data_api)
 app.include_router(legacy_notion_api)

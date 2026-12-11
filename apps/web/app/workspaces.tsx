@@ -29,14 +29,14 @@ export function WorkspacePicker({
 }: {
   api: string;
   account: Account;
-  renderDashboard: (workspace: Workspace) => ReactNode;
+  renderDashboard: (workspace: Workspace, controls: ReactNode, members?: ReactNode) => ReactNode;
 }) {
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>();
   const [selectedId, setSelectedId] = useState("");
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const active = workspaces.find((workspace) => workspace.id === selectedId);
+  const active = workspaces?.find((workspace) => workspace.id === selectedId);
 
   async function refreshWorkspaces() {
     setError("");
@@ -51,7 +51,10 @@ export function WorkspacePicker({
   useEffect(() => {
     let current = true;
     workspaceRequest(api, "").then((result) => {
-      if (current) setWorkspaces(result.items);
+      if (!current) return;
+      const items: Workspace[] = result.items;
+      setWorkspaces(items);
+      if (items.length === 1) setSelectedId(items[0].id);
     }).catch((exception: Error) => {
       if (current) setError(exception.message);
     });
@@ -64,7 +67,7 @@ export function WorkspacePicker({
     setError("");
     try {
       const workspace = await workspaceRequest(api, "", jsonRequest("POST", { name }));
-      setWorkspaces((items) => [...items, workspace]);
+      setWorkspaces((items) => [...(items ?? []), workspace]);
       setSelectedId(workspace.id);
       setName("");
     } catch (exception) {
@@ -74,38 +77,54 @@ export function WorkspacePicker({
     }
   }
 
-  return (
-    <>
-      <section className="workspace-controls panel" aria-label="Workspace controls">
+  const controls = (
+      <section className="workspace-controls" aria-label="Workspace controls">
         <div>
           <label htmlFor="workspace-choice">Workspace</label>
           <select id="workspace-choice" value={active?.id ?? ""} onChange={(event) => setSelectedId(event.target.value)}>
             <option value="">Select a workspace</option>
-            {workspaces.map((workspace) => (
+            {workspaces?.map((workspace) => (
               <option key={workspace.id} value={workspace.id}>{workspace.name} ({workspace.role})</option>
             ))}
           </select>
-          <button className="btn" onClick={refreshWorkspaces}>Refresh workspaces</button>
         </div>
-        <form onSubmit={createWorkspace}>
-          <label htmlFor="new-workspace">New workspace</label>
-          <input id="new-workspace" value={name} onChange={(event) => setName(event.target.value)} maxLength={160} required />
+        <details className="account-menu">
+          <summary>Account</summary>
+          <div className="panel account-popover">
+            <p>{account.email}</p>
+            <p className="muted small">Share your account ID with a workspace owner to join.</p>
+            <code>{account.account_id}</code>
+            <button className="btn" onClick={refreshWorkspaces}>Refresh workspaces</button>
+            {active && <form onSubmit={createWorkspace}>
+              <label htmlFor="new-workspace">New workspace</label>
+              <input id="new-workspace" value={name} onChange={(event) => setName(event.target.value)} maxLength={160} required />
+              <button className="btn primary" disabled={busy || !name.trim()}>Create workspace</button>
+            </form>}
+            <form action={`${api}/api/auth/logout`} method="post">
+              <button className="btn" type="submit">Sign out</button>
+            </form>
+          </div>
+        </details>
+        {error && <p className="error" role="alert">{error}</p>}
+      </section>
+  );
+  if (active) return renderDashboard(active, controls, active.role === "owner"
+    ? <MemberManager api={api} workspace={active} key={active.id} /> : undefined);
+  if (!workspaces && !error) return <main className="identity-screen"><p role="status">Opening your workspaces…</p></main>;
+
+  return (
+    <main className="identity-screen">
+      <section className="panel identity-panel">
+        <h1>Choose a workspace</h1>
+        {controls}
+        <form className="stack" onSubmit={createWorkspace}>
+          <label className="field" htmlFor="new-workspace">New workspace
+            <input id="new-workspace" value={name} onChange={(event) => setName(event.target.value)} maxLength={160} required />
+          </label>
           <button className="btn primary" disabled={busy || !name.trim()}>Create workspace</button>
         </form>
-        <details>
-          <summary>Account</summary>
-          <p>{account.email}</p>
-          <p>Share your account ID with a workspace owner to join.</p>
-          <code>{account.account_id}</code>
-          <form action={`${api}/api/auth/logout`} method="post">
-            <button className="btn" type="submit">Sign out</button>
-          </form>
-        </details>
-        {error && <p role="alert">{error}</p>}
       </section>
-      {active?.role === "owner" && <MemberManager api={api} workspace={active} key={active.id} />}
-      {active && renderDashboard(active)}
-    </>
+    </main>
   );
 }
 

@@ -1,6 +1,8 @@
 # Project HQ launch checklist
 
-**Finish v0.5 collaboration next.** Complete the invite, handover, and account and workspace deletion flows before expanding the core product. Keep the app local until the release gates below pass.
+**Current priority is the local MVP.** Follow the [fast-track sprint plan](../FAST_TRACK_MVP.md) for development order. This checklist retains the full product backlog, including deferred v0.5 collaboration work, and the release gates for any public launch.
+
+The five local MVP sprints and the desktop and narrow-screen task flow checks passed. The manual guide covers the optional AI setup as a separate test. The full product backlog and release gates below remain open. [MVP checklist](../FAST_TRACK_MVP.md) · [Manual test guide](MANUAL_TESTING.md)
 
 At each milestone, record the tests that ran, the results, and any remaining gaps in [BUILD_STATUS.md](BUILD_STATUS.md). Check off work when its exit criterion has been demonstrated. Review the results before approving the next milestone.
 
@@ -19,13 +21,15 @@ At each milestone, record the tests that ran, the results, and any remaining gap
 - [ ] Add ownership transfer and protect the last owner. Verify that removing a member or changing their role takes effect on the next request.
 - [ ] Add account and workspace deletion with clear confirmation, ownership handover where required, and tests for what data is removed or retained.
 - [ ] Decide how supported legacy records will be assigned to a workspace. Verify the chosen workflow on a backup copy with explicit owner selection.
-- [ ] Verify fresh startup and persistence with the default SQLite Compose volume.
+- [x] Verify fresh startup and persistence with the default SQLite Compose volume.
 
 **Exit criterion.** Two disposable accounts can invite, join, collaborate, hand over ownership, and leave or remove a workspace. Tests cover expired invitations, unauthorized access, removed memberships, and safe deletion. [Phase 05 details](../PHASE_05.md)
 
 ## v0.6 — Core product
 
-- [ ] Build onboarding from a fresh account through the first workspace, project, and assigned task. Keep new installations empty by default.
+The MVP covers project completion, task status changes without dragging, basic knowledge records, scoped search, and the local workspace journey. The open items below include broader workflow coverage, collaboration, accessibility, and import and export. [Core task flow evidence](BUILD_STATUS.md#core-task-flow-follow-up-2026-12-10)
+
+- [x] Build onboarding from a fresh account through the first workspace, project, and assigned task. Keep new installations empty by default.
 - [ ] Complete everyday project and task flows, including lifecycle states, assignees, milestones, due dates, and dependency validation.
 - [ ] Complete knowledge and collaboration flows for research, decisions, comments, notifications, and scoped search.
 - [ ] Add generic templates and workspace-scoped import and export. Validate inputs and make import failures recoverable without duplicate records.
@@ -44,6 +48,8 @@ At each milestone, record the tests that ran, the results, and any remaining gap
 **Exit criterion.** Two workspaces can process and search their own documents and use separate integration accounts. A failed or retried job neither duplicates published records nor crosses a workspace boundary.
 
 ## v0.8 — AI Copilot
+
+The local MVP ships read-only project advice from structured records. The full Copilot requirements below remain open. [Local Copilot](COPILOT.md)
 
 - [ ] Add a configurable model provider with per-workspace controls, timeouts, usage limits, and clear behavior when AI is disabled.
 - [ ] Retrieve workspace-authorized records and document excerpts. Show citations that an authorized user can open and verify.
