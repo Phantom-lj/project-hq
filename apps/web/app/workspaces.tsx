@@ -25,18 +25,21 @@ function jsonRequest(method: string, data: object): RequestInit {
 }
 
 export function WorkspacePicker({
-  api, account, renderDashboard,
+  api, account, renderDashboard, requestedWorkspace, onWorkspaceChange,
 }: {
   api: string;
   account: Account;
+  requestedWorkspace: string | null;
+  onWorkspaceChange: (id: string, replace?: boolean) => void;
   renderDashboard: (workspace: Workspace, controls: ReactNode, members?: ReactNode) => ReactNode;
 }) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>();
-  const [selectedId, setSelectedId] = useState("");
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const active = workspaces?.find((workspace) => workspace.id === selectedId);
+  const active = workspaces?.find((workspace) => workspace.id === requestedWorkspace);
+  const soleWorkspace = requestedWorkspace === null && workspaces?.length === 1 ? workspaces[0].id : null;
+  const inaccessible = Boolean(workspaces && requestedWorkspace && !active);
 
   async function refreshWorkspaces() {
     setError("");
@@ -52,14 +55,20 @@ export function WorkspacePicker({
     let current = true;
     workspaceRequest(api, "").then((result) => {
       if (!current) return;
-      const items: Workspace[] = result.items;
-      setWorkspaces(items);
-      if (items.length === 1) setSelectedId(items[0].id);
+      setWorkspaces(result.items);
     }).catch((exception: Error) => {
       if (current) setError(exception.message);
     });
     return () => { current = false; };
   }, [api]);
+
+  useEffect(() => {
+    if (soleWorkspace) onWorkspaceChange(soleWorkspace, true);
+    if (inaccessible) {
+      setError("The requested workspace is unavailable. Choose a workspace you can access.");
+      onWorkspaceChange("", true);
+    }
+  }, [inaccessible, onWorkspaceChange, soleWorkspace]);
 
   async function createWorkspace(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -68,7 +77,7 @@ export function WorkspacePicker({
     try {
       const workspace = await workspaceRequest(api, "", jsonRequest("POST", { name }));
       setWorkspaces((items) => [...(items ?? []), workspace]);
-      setSelectedId(workspace.id);
+      onWorkspaceChange(workspace.id);
       setName("");
     } catch (exception) {
       setError((exception as Error).message);
@@ -81,7 +90,10 @@ export function WorkspacePicker({
       <section className="workspace-controls" aria-label="Workspace controls">
         <div>
           <label htmlFor="workspace-choice">Workspace</label>
-          <select id="workspace-choice" value={active?.id ?? ""} onChange={(event) => setSelectedId(event.target.value)}>
+          <select id="workspace-choice" value={active?.id ?? ""} onChange={(event) => {
+            setError("");
+            onWorkspaceChange(event.target.value);
+          }}>
             <option value="">Select a workspace</option>
             {workspaces?.map((workspace) => (
               <option key={workspace.id} value={workspace.id}>{workspace.name} ({workspace.role})</option>
@@ -110,7 +122,7 @@ export function WorkspacePicker({
   );
   if (active) return renderDashboard(active, controls, active.role === "owner"
     ? <MemberManager api={api} workspace={active} key={active.id} /> : undefined);
-  if (!workspaces && !error) return <main className="identity-screen"><p role="status">Opening your workspaces…</p></main>;
+  if ((!workspaces && !error) || soleWorkspace) return <main className="identity-screen"><p role="status">Opening your workspaces…</p></main>;
 
   return (
     <main className="identity-screen">

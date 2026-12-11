@@ -7,9 +7,11 @@ type Session =
   | { mode: "legacy" }
   | { mode: "keycloak"; identity: { email: string; account_id: string } | null };
 
-export function IdentityGate({ api, renderDashboard }: {
+export function IdentityGate({ api, renderDashboard, requestedWorkspace, onWorkspaceChange }: {
   api: string;
   renderDashboard: (workspace?: Workspace, controls?: ReactNode, members?: ReactNode) => ReactNode;
+  requestedWorkspace: string | null;
+  onWorkspaceChange: (id: string, replace?: boolean) => void;
 }) {
   const [session, setSession] = useState<Session>();
   const [error, setError] = useState(false);
@@ -37,7 +39,8 @@ export function IdentityGate({ api, renderDashboard }: {
 
   if (session?.mode === "legacy") return renderDashboard();
   if (session?.mode === "keycloak" && session.identity) {
-    return <WorkspacePicker api={api} account={session.identity} renderDashboard={renderDashboard} />;
+    return <WorkspacePicker key={session.identity.account_id} api={api} account={session.identity}
+      requestedWorkspace={requestedWorkspace} onWorkspaceChange={onWorkspaceChange} renderDashboard={renderDashboard} />;
   }
 
   const signInFailed = session?.mode === "keycloak"

@@ -115,6 +115,30 @@ The baseline includes empty SQLite and PostgreSQL installs with Alembic migratio
 
 The user approved the local commit `Establish the functional local MVP baseline` and annotated tag `v0.5.0-mvp`. The next phase starts with a review of the current frontend before UI/UX refinement.
 
+## UI/UX refinement — creation and search (2026-12-11)
+
+- The empty dashboard now shows Create project before the metrics. New project and task editors show the required fields first, keep optional fields available under a disclosure, and use P2 as the default priority. The first input receives focus and Save remains visible as details scroll. A discard confirmation protects modified project and task drafts.
+- Search now labels results with the last submitted query and opens matching projects and records directly through the existing workspace-scoped API.
+- The Next.js production build passed, including TypeScript checks and prerendering. Local browser checks passed at 360 × 800 with an empty and a populated workspace. Create project and Save were visible without scrolling, including with task options expanded. An optional priority and assignee persisted, and the saved In Progress task opened from search after reload.
+- On desktop, keyboard checks passed for creating a project and a task, retaining and deliberately discarding a draft, moving a task to In Progress, and opening project and research results. The empty-results view and unchanged results heading while typing a different query passed.
+- Verification used a disposable local Keycloak and PostgreSQL stack. The live SQLite database was outside the sandbox.
+
+## UI/UX refinement — task board (2026-12-11)
+
+- The desktop board shows scroll controls when some columns are out of view. At 1280 CSS pixels, the controls reached the Done column and returned to the first column. Pressing Enter on Move to Done moved a task out of Review and put focus on the moved card.
+- At 360 × 800, the board showed populated statuses in a compact vertical list and put empty statuses together in one disclosure. The page had no horizontal overflow. Adding from the empty Backlog group opened the task editor with Backlog selected.
+- On the narrow view, the Move to In Progress button saved a Todo task. When the active filter hid the moved task, focus returned to the filter and its selection was retained. Both desktop and narrow-screen status changes persisted after reload. Title and priority filters also passed.
+- The Next.js production build passed with TypeScript checking and prerendering. Verification ran in a disposable Keycloak and PostgreSQL stack with no live SQLite mount. The first fixture connection ran before the stack was ready and passed on retry.
+
+## UI/UX refinement — navigation (2026-12-11)
+
+- The browser address now records the current workspace, project and project tab. Reload uses that address after checking workspace membership and requesting the project through the workspace-scoped API. Browser Back and Forward restore the previous and next selections. The scope is the current browser URL and session.
+- Desktop browser verification passed for reload on a project's Research tab, Back and Forward between tabs and the project list, and Back to the previous project and tab after switching workspaces.
+- At 360 × 800, all five project tabs fit within the viewport in a two-row grid. Each button measured 44 CSS pixels tall and the page had no horizontal overflow. Enter opened Milestones, reload preserved it, and Back returned to Research.
+- An out-of-workspace project link returned to the current workspace's project list. A second disposable account following a private workspace link saw the workspace chooser, including after reloading the fallback URL. Neither check displayed restricted project content.
+- The Next.js production build passed TypeScript checking and prerendering. The disposable local Keycloak and PostgreSQL stack reached Alembic `0003 (head)`. The live SQLite database was outside the test stack.
+- Before the local Git checkpoint, the combined frontend passed `npm run build` again in a network-disabled container with no data volumes. The browser results above come from the individual refinement passes.
+
 ## Remaining checks and limits
 
 - Collaboration items remain deferred, including invitations, ownership transfer, expanded roles and membership management, self-service account and workspace deletion, legacy ownership adoption, and advanced notifications.
