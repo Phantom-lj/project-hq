@@ -3,6 +3,7 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppShell, knowledgeViews, type View } from "./app-shell";
 import { Copilot } from "./copilot";
+import { AISettings } from "./ai-settings";
 import { ProjectTasks } from "./project-tasks";
 import { ProjectCard, ProjectList, type Project } from "./project-list";
 import { TaskBoard, type Task } from "./task-board";
@@ -23,7 +24,7 @@ const descriptions: Partial<Record<View,string>> = {
  tasks:"Plan work and move tasks through the board.", ideas:"Capture ideas, collect research, and record decisions.",
  research:"Capture ideas, collect research, and record decisions.", decisions:"Capture ideas, collect research, and record decisions.",
  milestones:"Keep track of important dates across projects.", ai:"Get suggestions from the workspace’s existing planning rules.",
- copilot:"Get read-only suggestions from a local model using the project you select.",
+ copilot:"Chat about a project with local Ollama or a configured external provider. Review and approve any suggested record changes before saving.",
 };
 function safeDate(value:any){if(!value)return "No date";try{return new Date(value).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"})}catch{return value}}
 function humanStatus(s:any){return String(s||"—").replaceAll("_"," ").replace(/\b\w/g,c=>c.toUpperCase())}
@@ -270,7 +271,7 @@ function ProjectDashboard({workspace, controls, members, destination, go}: {
  }
  function renderModule(){
    if(page==="dashboard")return renderDashboard();
-   if(page==="copilot")return <Copilot api={API} projects={projects} request={request} />;
+   if(page==="copilot")return <Copilot api={API} projects={projects} request={request} canEdit={canEdit} />;
    if (page === "projects" && selectedProjectId) {
      if (!workspaceData) {
        return projectLoad?.id === selectedProjectId && projectLoad.failed
@@ -286,6 +287,7 @@ function ProjectDashboard({workspace, controls, members, destination, go}: {
    if(page==="settings")return <div className="settings-stack">
     <section className="panel"><h2>{workspace?.name || "Local workspace"}</h2>{workspace && <p className="muted">Your role is <strong>{humanStatus(workspace.role)}</strong>.</p>}<button className="btn" onClick={() => navigate("ai")}>Open local assistant</button></section>
     {members}
+    {workspace?.role === "owner" && <AISettings api={API} workspaceId={workspace.id} request={request} />}
     {!workspaceId && <section className="panel"><h2>Notion sync</h2>{notionStatus?.configured ? <button className="btn primary" disabled={syncing} onClick={syncNotion}>{syncing ? "Syncing…" : "Sync configured databases"}</button> : <p className="muted">Set the Notion token and database IDs in the local backend configuration to enable sync.</p>}</section>}
    </div>;
    if(page==="activity")return <div className="panel">{rows.length?<div className="stack">{rows.map(r=><div key={r.id} className="rowbetween" style={{padding:"10px 0",borderBottom:"1px solid var(--line)"}}><div><div>{r.summary}</div><div className="muted small">{r.entity_type} · {r.action}</div></div><span className="muted small">{safeDate(r.created_at)}</span></div>)}</div>:<div className="empty">No activity yet.</div>}</div>;

@@ -139,6 +139,76 @@ The user approved the local commit `Establish the functional local MVP baseline`
 - The Next.js production build passed TypeScript checking and prerendering. The disposable local Keycloak and PostgreSQL stack reached Alembic `0003 (head)`. The live SQLite database was outside the test stack.
 - Before the local Git checkpoint, the combined frontend passed `npm run build` again in a network-disabled container with no data volumes. The browser results above come from the individual refinement passes.
 
+## Priority 5 — Sprint 5A provider interface (2026-12-12)
+
+- Added a shared text request and provider error interface in `backend/app/ai_provider.py`. Moved the Ollama request and response handling into `backend/app/ollama_provider.py`. The four presets in `backend/app/copilot.py` keep the same API, authorization, context limits, and response shape.
+- All 11 backend tests passed in 3.364 seconds. The fake provider passed all four presets through the real Copilot route and received no calls for unauthorized or invalid requests. Adapter tests covered the Ollama request format, timeouts, unavailable responses, and blank replies. The first run exposed a missing test import and an incorrect error-message assertion. Both were fixed before the passing run.
+- All four presets returned nonempty answers through real Ollama using Qwen 2.5 in a disposable local Keycloak and PostgreSQL stack. Context and recorded facts matched the test project. Its records and activity were identical before and after the four requests. The fresh database reached Alembic `0003 (head)`, and the API had no mounted data volumes.
+- The frontend was outside this change. External providers, API credentials, conversation history, and proposed record changes remain open for later sprints.
+
+## Priority 5 — Sprint 5B external adapters (2026-12-12)
+
+- Added backend OpenAI Responses and Gemini generateContent adapters, environment-based BYO keys, and an optional Compose override. External requests require an explicit provider, an enabled workspace, and an owner or editor session. Ollama continues to serve the existing Copilot screen. No migration or frontend change was needed.
+- Configurable model IDs, timeouts, and token and rate limits apply to external calls. The rate and concurrency limits are per process and reset on restart. Provider errors are translated to safe application messages.
+- All **17 backend tests passed** in 3.301 seconds on disposable SQLite and PostgreSQL. Simulated HTTP covered both request formats, responses, invalid credentials, quotas, timeouts, outages, refusals, and incomplete replies. Signed-in tests covered missing keys, workspace and role boundaries, and explicit provider selection. The first run found a test assertion that counted adapter construction instead of generation. The corrected test verifies that denied requests never generate an answer.
+- Both external providers returned disabled errors in the running disposable stack. All four presets still generated real Ollama answers without altering the disposable project. The Compose override validated and the isolated PostgreSQL database was at Alembic `0003 (head)`.
+- Live OpenAI and Gemini calls remain unverified because no test keys were supplied. The disposable stack was stopped with its volumes retained. AI settings and saved credentials are Sprint 5C work.
+
+## Priority 5 — Sprint 5C workspace AI settings (2026-12-12)
+
+- Added workspace-scoped settings and provider records in Alembic `0004`, owner-only API routes, and a Settings panel. Owners can save a provider and model, test a saved connection with a synthetic prompt, replace or remove a key, and enable or disable external AI. Provider keys are encrypted using a separate server secret and bound to their workspace and provider. API responses expose configured status only.
+- Saved settings take precedence over the Sprint 5B environment preview. Copilot offers the saved default to owners and editors with confirmation before each external send. Viewers can still use local Ollama.
+- All 18 backend tests passed in 3.668 seconds. The suite verified encryption, secret-free responses and validation errors, refusal to read a credential copied to another provider, workspace and role restrictions, and key replacement and removal. The production build passed compilation, TypeScript, and prerendering.
+- The disposable PostgreSQL database upgraded from `0003` to `0004`, retained both existing test projects, and passed `alembic check`. Signed-in API verification exercised provider/model settings, synthetic key save/replace/remove for both cloud providers, workspace isolation, disable behavior, and a real Ollama connection test and Summary request.
+- Browser checks were blocked when the Windows sandbox failed to start the browser tool. Live OpenAI and Gemini calls remain unverified because no test keys were supplied. No disposable project content was sent to a cloud provider.
+
+## Priority 5 — Sprint 5D project chat (2026-12-12)
+
+- Added free-form Chat and kept the original Presets. Migration `0005` adds private threads and paired successful exchanges scoped to a workspace, project, and account. Selecting another provider starts a separate conversation. Chat sends selected structured project records and up to three recent exchanges. External sends require confirmation each time.
+- All 19 backend tests passed in 4.225 seconds. Coverage included cross-project, cross-workspace, and same-workspace account isolation, membership removal, provider selection, context scope across all six record types, external confirmation, stale-turn rejection, failure without partial history, and history cleanup after deletion of a disposable project.
+- In the running local stack, two disposable accounts verified history could not be read or appended to by the other account. Real Ollama answered a question and follow-up, the owner retrieved both exchanges, and the Summary preset still worked. Project records remained unchanged. Both exchanges survived API container recreation, and the stack was then stopped with its volumes retained.
+- Next.js compilation, TypeScript, and prerendering passed. The disposable PostgreSQL database upgraded from `0004` to `0005`, retained all three preexisting test projects, and passed `alembic check`.
+- Browser checks were blocked at Windows browser-tool startup. Cloud selection and consent were exercised with simulated providers. Live OpenAI and Gemini chat remain unverified without test API keys. Record proposals and writes are deferred to Sprint 5E.
+
+## Priority 5 — Sprint 5E record proposals (2026-12-12)
+
+- Added a provider-independent proposal shape, an editable per-item preview, destination and update-target selection, and explicit approval or discard. New plans and reports use Research records. Approved batches reuse the existing record services and store a receipt and activity tied to the source Copilot reply.
+- All 20 backend tests passed in 4.374 seconds. Tests covered unauthorized users and destinations, invalid model output and edited values, complete rollback of an invalid batch, stale update previews, exact normalized title duplicates, approval retries, source tracking, and discard.
+- Real local Ollama generated two structured proposals in the disposable stack. Two overlapping approvals for separate drafts with the same destination and title produced one record and one duplicate rejection on PostgreSQL. Retrying the winning approval returned its original receipt. Viewer, foreign destination, missing confirmation, overlong title, and cancellation checks also passed.
+- The Next.js production build passed compilation, TypeScript checking, and prerendering. The disposable PostgreSQL upgrade to `0006` preserved all five existing test projects and passed `alembic check`.
+- Browser startup failed, so the preview was not exercised in a browser. Live cloud proposal generation remains unverified without test keys. Paste import is deferred to Sprint 5F.
+
+## Priority 5 — Sprint 5F text and Markdown import (2026-12-12)
+
+- Added **Copilot → Import** for owners and editors. The original is saved as a linked Research record independently of AI. Markdown previews as literal text. Source content is limited to 16,000 UTF-8 bytes.
+- Optional extraction uses the saved original and reuses the proposal editor, destination selection, explicit approval, duplicate checks, receipts, and source activity from Sprint 5E. External extraction requires its own confirmation. Imports and approval drafts remain managed by the importing account.
+- All 21 backend tests passed in 4.887 seconds. Tests covered exact content preservation, saving with AI disabled, oversize and malformed input, workspace and account restrictions, simulated cloud consent, stale source detection, discard, and repeat approval.
+- The signed-in disposable API saved both formats exactly and denied cross-workspace access. Real Ollama extracted a task from Markdown. Approval saved the edited task in a second project, the retry returned the same receipt, and the original was unchanged. The imports and proposal state survived API recreation. The stack was then stopped with volumes retained.
+- The Next.js production build passed. PostgreSQL migrated from `0006` to `0007` with all eight existing test projects preserved, and `alembic check` passed. Browser verification was blocked at Windows browser-tool startup. Live cloud extraction remains unverified without test keys.
+
+## Sprint 5G — Local verification, 2026-12-12
+
+- Tested the uncommitted 5A–5F working tree on the disposable Compose stack. API and web image builds succeeded, Alembic found no drift, and all 21 backend tests passed in 4.830 seconds including SQLite and PostgreSQL migrations, workspace and credential isolation, viewer restrictions, approval, cancellation, validation and duplicate prevention.
+- Extended backend/tests/test_cloud_providers.py with simulated revoked credentials, timeout and outage cases. Extended backend/tests/test_identity.py to check that an instruction in a task stays out of system rules and that a rejected deletion proposal leaves tasks unchanged.
+- Browser at 1366 × 850 and 360 × 800, one continuous flow. Registered through local Keycloak and Mailpit, verified empty workspace, created a project, asked real Ollama for a suggestion on desktop and edited and approved one of two tasks on mobile. Saved Markdown on mobile with an embedded instruction to delete tasks. On desktop Ollama drafted only a sign order. Discarded it, retained the original, reloaded and found only the edited flyer task. Settings showed external AI off and Ollama connection passed. Stopped the stack with volumes retained.
+- OpenAI and Gemini HTTP behavior was simulated only. Live tests require authorized test keys. The Copilot introduction still describes a local read-only helper and the Settings disclosure omits broader chat and import context. Ollama added an unsupported office location to a draft. Review remains essential.
+
+## Priority 5 — Final acceptance preparation
+
+- Updated the Copilot introduction and workspace privacy disclosures. Chat labels replies as AI responses. Chat and Presets show the provider and configured model. The current model label describes the configuration used for the next request, since older replies do not store a model ID. Reselecting an open thread now preserves its loaded history.
+- Next.js production build passed, including TypeScript and static generation. All 21 backend regressions passed in 4.996 seconds. Two intermediate runs exposed incorrect assertions in the new failure recovery test. After correction, the test confirmed that a simulated provider timeout returned a sanitized error and normal task creation and retrieval still worked.
+- Disposable PostgreSQL reported `0007 (head)`, with no schema drift. The suite passed SQLite and PostgreSQL migration lifecycle checks. The Compose API had no filesystem mounts. The disposable stack was stopped with volumes retained.
+- At 1366 × 850, the updated introduction, configured model, AI reply label, and same-thread selection passed. At 360 × 800, Presets showed the local model, Settings displayed the external disclosure without horizontal overflow, and the real Ollama connection test passed.
+- Simulated cloud checks cover provider payloads, invalid or revoked credentials, timeouts and outages, scoped context, and credential isolation. The regression tests check that settings and errors omit the fake secret and that settings responses omit the stored ciphertext. Proposal and import tests cover viewer restrictions, approval, cancellation, duplicates, and untrusted content. Runtime browser storage, logs, and error checks with real keys are part of the [live acceptance procedure](AI_ACCEPTANCE.md).
+- Live OpenAI and Gemini workflows await user-configured credentials and acceptance results. Priority 5 and the proposed `v0.5.1-ai-mvp` checkpoint remain pending.
+
+## AI-enabled MVP checkpoint — 2026-12-14
+
+- The user reported that their manual live OpenAI and Gemini acceptance testing passed. The report provided no model IDs or individual check results. This is user-reported evidence. The automated cloud adapter and failure tests continue to use simulated responses.
+- Reran the checkpoint candidate on disposable data. All 21 backend tests passed in 5.526 seconds, including SQLite and PostgreSQL migration lifecycle checks. The API and web image builds passed using cached layers. The disposable database service was stopped with volumes retained.
+- The user approved the local checkpoint commit `Establish the AI-enabled MVP checkpoint` and annotated tag `v0.5.1-ai-mvp`. The original `v0.5.0-mvp` points to `dd9f0f2541704582ca0e983e92c2fcf1a3d50ca3`.
+- Recorded the portfolio [roadmap priorities](ROADMAP.md#portfolio-development-priorities) and [Priority 6 design proposal](PRIORITY_6.md). Managed AI and the subsequent portfolio features are pending implementation approval.
+
 ## Remaining checks and limits
 
 - Collaboration items remain deferred, including invitations, ownership transfer, expanded roles and membership management, self-service account and workspace deletion, legacy ownership adoption, and advanced notifications.

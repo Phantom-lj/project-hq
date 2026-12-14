@@ -1,10 +1,21 @@
 # Project HQ launch checklist
 
-**Current priority is the local MVP.** Follow the [fast-track sprint plan](../FAST_TRACK_MVP.md) for development order. This checklist retains the full product backlog, including deferred v0.5 collaboration work, and the release gates for any public launch.
+**Current direction is a portfolio-ready AI project and knowledge workspace** for placements and internships. Prioritize functional depth and a polished demonstration. Enterprise infrastructure, billing, and advanced collaboration remain in the full backlog below.
 
 The five local MVP sprints and the desktop and narrow-screen task flow checks passed. The manual guide covers the optional AI setup as a separate test. The full product backlog and release gates below remain open. [MVP checklist](../FAST_TRACK_MVP.md) · [Manual test guide](MANUAL_TESTING.md)
 
 At each milestone, record the tests that ran, the results, and any remaining gaps in [BUILD_STATUS.md](BUILD_STATUS.md). Check off work when its exit criterion has been demonstrated. Review the results before approving the next milestone.
+
+## Portfolio development priorities
+
+- **Priority 5 — AI-enabled MVP checkpoint.** Local verification passed. The user reports live OpenAI and Gemini acceptance passed and approved the local `v0.5.1-ai-mvp` checkpoint.
+- **Priority 6 — Frictionless AI and Copilot.** Add managed OpenAI and Gemini access with a configurable default and model catalog. Retain custom keys and Ollama, protect shared usage, and improve conversation controls. [Proposed design and acceptance criteria](PRIORITY_6.md)
+- **Priority 7 — Personal productivity.** My Tasks, deadlines, filters, sorting, subtasks, and quick task creation.
+- **Priority 8 — Project delivery.** Project progress and health, activity feed, calendar, timeline, and AI project briefings.
+- **Priority 9 — Knowledge management.** Rich text or Markdown editing, attachments, tags, related records, and export.
+- **Priority 10 — Portfolio differentiators.** Natural-language project creation, AI-generated project plans, project templates, and a command palette. Reuse human review for AI-generated changes.
+
+After functional development, plan the visual overhaul with separate design guidance. Scope includes branding and logo, public landing page, customized authentication, design system, dashboard and project screens, Copilot, responsive layouts, and an interactive recruiter demonstration workspace.
 
 ## v0.4.1 — Clean foundation
 

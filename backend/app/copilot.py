@@ -1,19 +1,20 @@
 import json
-import os
 from typing import Literal
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.models import Project, Task
+from app.ai_provider import GenerationRequest, Message, ProviderError, TextProvider
+from app.external_copilot import ExternalName, external_error
+from app.models import Project, Task, WorkspaceAIProvider, WorkspaceAISettings
+from app.ollama_provider import OllamaProvider
 from app.workspace_data import get_copilot_db, owned_get, owned_select
+from app.workspace_ai import local_model, workspace_external_provider
 
 router = APIRouter(prefix="/api/copilot")
 TASK_LIMIT = 16
-OLLAMA_URL = "http://ollama:11434/api/chat"
 COMPLETED_STATUSES = ("done", "completed")
 
 Intent = Literal["summary", "suggestions", "priorities", "blockers"]
@@ -38,6 +39,7 @@ class CopilotRequest(BaseModel):
 
     project_id: str = Field(min_length=1, max_length=36)
     intent: Intent
+    external_provider: ExternalName | None = None
 
 
 def project_context(db: Session, project: Project) -> dict:
@@ -82,7 +84,13 @@ def project_context(db: Session, project: Project) -> dict:
     }
 
 
-def generate_answer(model: str, intent: Intent, context: dict) -> str:
+def get_provider() -> TextProvider:
+    return OllamaProvider()
+
+
+def generate_answer(
+    provider: TextProvider, model: str, intent: Intent, context: dict, max_output_tokens: int = 300,
+) -> str:
     project = context["project"]
     if intent == "summary":
         model_context = {"project": {"name": project["name"], "description": project["description"]}}
@@ -101,23 +109,15 @@ def generate_answer(model: str, intent: Intent, context: dict) -> str:
             ],
             "recorded_facts": recorded_facts(intent, context),
         }
-    with httpx.Client(timeout=httpx.Timeout(75, connect=2), trust_env=False) as client:
-        response = client.post(OLLAMA_URL, json={
-            "model": model,
-            "stream": False,
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": f"{QUESTIONS[intent]}\nProject data:\n{json.dumps(model_context, ensure_ascii=False)}"},
-            ],
-            "options": {"temperature": 0.2, "num_ctx": 8192, "num_predict": 300},
-            "keep_alive": "2m",
-        })
-        response.raise_for_status()
-    result = response.json()
-    answer = result["message"]["content"]
-    if not isinstance(answer, str) or not answer.strip():
-        raise ValueError("Empty model reply")
-    return answer.strip()[:4000]
+    request = GenerationRequest(
+        model=model,
+        messages=(
+            Message("system", SYSTEM_PROMPT),
+            Message("user", f"{QUESTIONS[intent]}\nProject data:\n{json.dumps(model_context, ensure_ascii=False)}"),
+        ),
+        max_output_tokens=max_output_tokens,
+    )
+    return provider.generate(request)[:4000]
 
 
 def recorded_facts(intent: Intent, context: dict) -> list[str]:
@@ -156,16 +156,37 @@ def recorded_facts(intent: Intent, context: dict) -> list[str]:
 
 @router.get("/status")
 def status(db: Session = Depends(get_copilot_db)):
-    return {"enabled": db.info["workspace_id"] is not None and bool(os.getenv("PROJECT_HQ_COPILOT_MODEL", "").strip())}
+    workspace_id = db.info["workspace_id"]
+    if workspace_id is None:
+        return {"enabled": False}
+    ollama_model = local_model(db, workspace_id)
+    local_enabled = bool(ollama_model)
+    policy = db.get(WorkspaceAISettings, workspace_id)
+    if policy and policy.external_enabled and policy.default_provider != "ollama" and db.info["workspace_role"] in ("owner", "editor"):
+        config = db.get(WorkspaceAIProvider, (workspace_id, policy.default_provider))
+        if config and config.encrypted_key:
+            return {"enabled": True, "local_enabled": local_enabled, "external_provider": policy.default_provider,
+                    "external_model": config.model, "local_model": ollama_model}
+    return {"enabled": local_enabled, **({"local_model": ollama_model} if local_enabled else {})}
 
 
 @router.post("/ask")
-def ask(payload: CopilotRequest, db: Session = Depends(get_copilot_db)):
+def ask(
+    payload: CopilotRequest,
+    db: Session = Depends(get_copilot_db),
+    provider: TextProvider = Depends(get_provider),
+):
     if db.info["workspace_id"] is None:
         raise HTTPException(403, "Sign in and select a workspace to use Copilot.")
-    model = os.getenv("PROJECT_HQ_COPILOT_MODEL", "").strip()
-    if not model:
-        raise HTTPException(503, "Local Copilot is disabled.")
+    if payload.external_provider:
+        provider, model, max_output_tokens = workspace_external_provider(
+            db, payload.external_provider, db.info["workspace_id"], db.info["workspace_role"],
+        )
+    else:
+        model = local_model(db, db.info["workspace_id"])
+        if not model:
+            raise HTTPException(503, "Local Copilot is disabled.")
+        max_output_tokens = 300
     project = owned_get(db, Project, payload.project_id)
     if project is None:
         raise HTTPException(404, "Project not found.")
@@ -173,13 +194,16 @@ def ask(payload: CopilotRequest, db: Session = Depends(get_copilot_db)):
     # Release the read transaction while the local model generates its reply.
     db.rollback()
     try:
-        answer = generate_answer(model, payload.intent, context)
-    except httpx.TimeoutException as error:
-        raise HTTPException(504, "The local model took too long. Try again.") from error
-    except httpx.HTTPError as error:
-        raise HTTPException(503, "The local model is unavailable. Check that Ollama is running and the model is installed.") from error
-    except (KeyError, TypeError, ValueError) as error:
-        raise HTTPException(502, "The local model returned an unreadable answer. Try again.") from error
+        answer = generate_answer(provider, model, payload.intent, context, max_output_tokens)
+    except ProviderError as error:
+        if payload.external_provider:
+            raise external_error(error) from None
+        status_code, detail = {
+            "timeout": (504, "The local model took too long. Try again."),
+            "unavailable": (503, "The local model is unavailable. Check that Ollama is running and the model is installed."),
+            "invalid_response": (502, "The local model returned an unreadable answer. Try again."),
+        }.get(error.kind, (502, "The local model returned an unreadable answer. Try again."))
+        raise HTTPException(status_code, detail) from None
     return {"answer": answer, "facts": recorded_facts(payload.intent, context), "source": {
         "project": context["project"]["name"],
         "total_tasks": context["task_counts"]["total"],

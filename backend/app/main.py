@@ -3,20 +3,25 @@ import os
 from fastapi import APIRouter, FastAPI, Depends, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
-from sqlalchemy import desc, func
+from sqlalchemy import delete, desc, func
 
 from app.copilot import router as copilot_router
+from app.copilot_chat import router as copilot_chat_router
+from app.copilot_proposals import router as copilot_proposals_router
 from app.database import engine, verify_database_revision
 from app.identity import identity_settings, require_legacy_notion, router as identity_router
-from app.models import Project, Task, Idea, ResearchItem, Decision, Milestone, Activity
+from app.models import Project, Task, Idea, ResearchItem, Decision, Milestone, Activity, CopilotProposal, CopilotThread, CopilotTurn, ProjectTextImport
 from app.schemas import (
     ProjectCreate, ProjectPatch, TaskCreate, TaskPatch, IdeaCreate, IdeaPatch,
     ResearchCreate, ResearchPatch, DecisionCreate, DecisionPatch,
     MilestoneCreate, MilestonePatch, ChatRequest
 )
 from app.services import uid, as_dict, record_activity, search_all
+from app.text_imports import router as text_imports_router
+from app.record_writes import create_record, project_for_write, update_record
 from app.notion_sync import status as notion_sync_status, sync_entity
 from app.workspace_data import get_data_db, owned_add, owned_get, owned_select
+from app.workspace_ai import router as workspace_ai_router
 from app.workspaces import router as workspace_router
 
 API_VERSION = "0.5.0"
@@ -43,24 +48,6 @@ async def prevent_api_caching(request, call_next):
     return response
 
 
-def project_for_write(db: Session, project_id: str):
-    return db.scalar(
-        owned_select(db, Project).where(Project.id == project_id).with_for_update()
-    )
-
-
-def validate_task_dependencies(db: Session, project_id: str, dependencies: str, task_id: str):
-    if db.info["workspace_id"] is None:
-        return
-    requested = {part.strip() for part in dependencies.split(",") if part.strip()}
-    if requested:
-        available = set(db.scalars(owned_select(db, Task, Task.id).where(
-            Task.project_id == project_id, Task.id != task_id, Task.id.in_(requested),
-        )))
-        if available != requested:
-            raise HTTPException(422, "Task dependencies must belong to this project.")
-
-
 def entity_router_list(db: Session, model, project_id: str = ""):
     stmt = owned_select(db, model)
     if project_id and hasattr(model, "project_id"):
@@ -70,47 +57,36 @@ def entity_router_list(db: Session, model, project_id: str = ""):
     return [as_dict(x) for x in db.scalars(stmt).all()]
 
 def create_entity(db, model, payload, kind, title_field="title"):
-    values = payload.model_dump()
-    if model is Task and not values.get("project_id"):
-        raise HTTPException(422, "A task requires a project.")
-    if values.get("project_id") and not project_for_write(db, values["project_id"]):
-        raise HTTPException(422, "Project does not exist.")
-    if model is Task:
-        validate_task_dependencies(db, values["project_id"], values["depends_on"], "")
-    obj = model(id=uid(), **values)
-    owned_add(db, obj)
-    db.flush()
-    db.refresh(obj)
-    record_activity(db, "created", kind, obj.id, f"Created {kind[:-1] if kind.endswith('s') else kind}: {getattr(obj, title_field)}")
-    data = as_dict(obj)
+    data = create_record(db, model, payload, kind, title_field)
     db.commit()
     return data
 
 def patch_entity(db, model, entity_id, values, kind):
     obj = owned_get(db, model, entity_id)
     if not obj: raise HTTPException(404, f"{kind} not found")
-    if "project_id" in values and ((model is Task and not values["project_id"]) or (values["project_id"] and not project_for_write(db, values["project_id"]))):
-        raise HTTPException(422, "Valid project required.")
-    if model is Task and {"project_id", "depends_on"} & values.keys():
-        project_id = values.get("project_id", obj.project_id)
-        validate_task_dependencies(db, project_id, values.get("depends_on", obj.depends_on), obj.id)
-    for key, value in values.items():
-        setattr(obj, key, value)
-    db.flush()
-    db.refresh(obj)
-    record_activity(db, "updated", kind, obj.id, f"Updated {kind}: {getattr(obj, 'name', getattr(obj, 'title', entity_id))}")
-    data = as_dict(obj)
+    data = update_record(db, model, obj, values, kind)
     db.commit()
     return data
 
 def delete_entity(db, model, entity_id, kind):
-    obj = project_for_write(db, entity_id) if model is Project else owned_get(db, model, entity_id)
+    if model is Project:
+        obj = project_for_write(db, entity_id)
+    elif model is ResearchItem:
+        obj = db.scalar(owned_select(db, model).where(model.id == entity_id).with_for_update())
+    else:
+        obj = owned_get(db, model, entity_id)
     if not obj: raise HTTPException(404, f"{kind} not found")
     title = getattr(obj, "name", getattr(obj, "title", entity_id))
     if model is Project:
         for child in (Task, Idea, ResearchItem, Decision, Milestone):
             if db.scalar(owned_select(db, child, child.id).where(child.project_id == entity_id).limit(1)):
                 raise HTTPException(409, "Remove or reassign linked records before deleting this project.")
+        threads = owned_select(db, CopilotThread, CopilotThread.id).where(CopilotThread.project_id == entity_id)
+        db.execute(delete(CopilotProposal).where(CopilotProposal.thread_id.in_(threads)))
+        db.execute(delete(CopilotTurn).where(CopilotTurn.thread_id.in_(threads)))
+        db.execute(delete(CopilotThread).where(CopilotThread.id.in_(threads)))
+    if model is ResearchItem:
+        db.execute(delete(ProjectTextImport).where(ProjectTextImport.research_id == entity_id))
     db.delete(obj)
     record_activity(db, "deleted", kind, entity_id, f"Deleted {kind}: {title}")
     db.commit()
@@ -338,6 +314,10 @@ def ai_chat(payload: ChatRequest, db: Session = Depends(get_data_db)):
 
 app.include_router(identity_router)
 app.include_router(workspace_router)
+app.include_router(workspace_ai_router)
 app.include_router(copilot_router)
+app.include_router(copilot_chat_router)
+app.include_router(copilot_proposals_router)
+app.include_router(text_imports_router)
 app.include_router(data_api)
 app.include_router(legacy_notion_api)

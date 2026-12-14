@@ -94,6 +94,12 @@
 .account-popover input { width: 100%; }
 .workspace-members { display: block; margin: 0; }
 .settings-stack { display: grid; gap: 16px; max-width: 760px; }
+.copilot-chat { max-width: 760px; min-width: 0; }
+.copilot-transcript { display: grid; gap: 16px; list-style: none; margin: 0; padding: 0; }
+.copilot-transcript p { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: 6px 12px; }
+.proposal-item { min-width: 0; margin: 0; }
+.proposal-preview select { max-width: 100%; }
+.import-original { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: 8px 0; }
 .copilot-layout { display: grid; grid-template-columns: minmax(230px, 1fr) minmax(0, 2fr); gap: 16px; align-items: start; }
 .copilot-layout .chatbubble { overflow-wrap: anywhere; }
 

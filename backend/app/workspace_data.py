@@ -50,6 +50,8 @@ def scope_workspace(
     if member.role not in ({"owner", "editor"} if write else {"owner", "editor", "viewer"}):
         raise HTTPException(403, "Your workspace role does not allow this action.")
     db.info["workspace_id"] = member.workspace_id
+    db.info["workspace_role"] = member.role
+    db.info["account_id"] = session.account_id
     return db
 
 

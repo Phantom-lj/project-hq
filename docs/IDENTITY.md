@@ -24,7 +24,7 @@ hq_identity up -d
 hq_identity exec api python -m alembic current
 ```
 
-Wait until the [Keycloak discovery endpoint](http://localhost:8081/realms/project-hq/.well-known/openid-configuration) returns JSON. The database revision should report `0003 (head)`. Use `hq_identity stop` to stop the sandbox and retain its volumes. Keep any saved sandbox credentials outside Git. Use a fresh Compose project name to start with fresh volumes.
+Wait until the [Keycloak discovery endpoint](http://localhost:8081/realms/project-hq/.well-known/openid-configuration) returns JSON. The database revision should report `0007 (head)`. Use `hq_identity stop` to stop the sandbox and retain its volumes. Keep any saved sandbox credentials outside Git. Use a fresh Compose project name to start with fresh volumes.
 
 ## Try a disposable account
 

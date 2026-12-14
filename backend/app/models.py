@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from app.database import Base
 
@@ -145,3 +145,65 @@ class WorkspaceMembership(Base):
     workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id"), primary_key=True)
     account_id: Mapped[str] = mapped_column(String(36), ForeignKey("identity_accounts.id"), primary_key=True, index=True)
     role: Mapped[str] = mapped_column(String(10))
+
+
+class WorkspaceAISettings(Base):
+    __tablename__ = "workspace_ai_settings"
+    workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id"), primary_key=True)
+    default_provider: Mapped[str] = mapped_column(String(10), default="ollama")
+    external_enabled: Mapped[bool] = mapped_column(default=False)
+
+
+class WorkspaceAIProvider(Base):
+    __tablename__ = "workspace_ai_providers"
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspace_ai_settings.workspace_id"), primary_key=True,
+    )
+    provider: Mapped[str] = mapped_column(String(10), primary_key=True)
+    model: Mapped[str] = mapped_column(String(128))
+    encrypted_key: Mapped[str | None] = mapped_column(Text)
+
+
+class CopilotThread(WorkspaceOwned, Base):
+    __tablename__ = "copilot_threads"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id"), index=True)
+    project_id: Mapped[str] = mapped_column(String(36), ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    account_id: Mapped[str] = mapped_column(String(36), ForeignKey("identity_accounts.id"))
+    provider: Mapped[str] = mapped_column(String(10))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+
+class CopilotTurn(Base):
+    __tablename__ = "copilot_turns"
+    thread_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("copilot_threads.id", ondelete="CASCADE"), primary_key=True,
+    )
+    number: Mapped[int] = mapped_column(Integer, primary_key=True)
+    question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)
+
+
+class CopilotProposal(Base):
+    __tablename__ = "copilot_proposals"
+    __table_args__ = (ForeignKeyConstraint(
+        ("thread_id", "turn_number"), ("copilot_turns.thread_id", "copilot_turns.number"), ondelete="CASCADE",
+    ),)
+    thread_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    turn_number: Mapped[int] = mapped_column(Integer, primary_key=True)
+    items: Mapped[list] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(12))
+    receipt: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+
+class ProjectTextImport(Base):
+    __tablename__ = "project_text_imports"
+    research_id: Mapped[str] = mapped_column(String(36), ForeignKey("research.id", ondelete="CASCADE"), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(36), ForeignKey("identity_accounts.id"))
+    format: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(12))
+    provider: Mapped[str | None] = mapped_column(String(10))
+    source_version: Mapped[str | None] = mapped_column(String(64))
+    items: Mapped[list] = mapped_column(JSON)
+    receipt: Mapped[dict | None] = mapped_column(JSON, nullable=True)
