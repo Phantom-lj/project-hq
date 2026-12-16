@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Project } from "./project-list";
 import { taskStatuses, type Task } from "./task-board";
+import { MarkdownField } from "./markdown-preview";
 
 export const configs:Record<string,{endpoint:string;title:string;fields:{name:string;label:string;type?:string;required?:boolean;full?:boolean;options?:string[]}[]}> = {
  projects:{endpoint:"projects",title:"Project",fields:[
   {name:"name",label:"Project name",required:true},{name:"area",label:"Area"},
   {name:"status",label:"Status",type:"select",options:["planning","active","blocked","paused","completed"]},
   {name:"priority",label:"Priority",type:"select",options:["P0","P1","P2","P3"]},
-  {name:"progress",label:"Progress (0–100)",type:"number"},
+  {name:"progress",label:"Manual progress (legacy)",type:"number"},
   {name:"target_date",label:"Target date",type:"date"},
   {name:"documents_url",label:"Project documents URL",type:"url",full:true},
   {name:"description",label:"Description",type:"textarea",full:true},
@@ -16,11 +17,11 @@ export const configs:Record<string,{endpoint:string;title:string;fields:{name:st
   {name:"title",label:"Task title",required:true},{name:"project_id",label:"Project",type:"project",required:true},
   {name:"status",label:"Status",type:"select",options:[...taskStatuses]},
   {name:"priority",label:"Priority",type:"select",options:["P0","P1","P2","P3"]},
-  {name:"assignee",label:"Assignee"},{name:"due_date",label:"Due date",type:"date"},
+  {name:"assignee",label:"Assignee (text)"},{name:"due_date",label:"Due date",type:"date"},
   {name:"depends_on",label:"Prerequisite tasks",type:"dependencies",full:true},{name:"document_url",label:"Task document URL",type:"url",full:true},
   {name:"description",label:"Description",type:"textarea",full:true}]},
  ideas:{endpoint:"ideas",title:"Idea",fields:[
-  {name:"title",label:"Idea title",required:true},{name:"category",label:"Category"},
+  {name:"title",label:"Idea title",required:true},{name:"category",label:"Category"},{name:"tags",label:"Tags (comma separated)"},
   {name:"status",label:"Status",type:"select",options:["Inbox","Evaluating","Accepted","Rejected","Converted","Archived"]},
   {name:"impact",label:"Impact (1–10)",type:"number"},{name:"effort",label:"Effort (1–10)",type:"number"},
   {name:"project_id",label:"Related project",type:"project"},
@@ -30,7 +31,7 @@ export const configs:Record<string,{endpoint:string;title:string;fields:{name:st
   {name:"url",label:"Source URL",type:"url",full:true},{name:"project_id",label:"Related project",type:"project"},
   {name:"tags",label:"Tags (comma separated)"},{name:"summary",label:"Summary / key findings",type:"textarea",full:true}]},
  decisions:{endpoint:"decisions",title:"Decision",fields:[
-  {name:"title",label:"Decision question",required:true},{name:"project_id",label:"Project",type:"project"},
+  {name:"title",label:"Decision question",required:true},{name:"project_id",label:"Project",type:"project"},{name:"tags",label:"Tags (comma separated)"},
   {name:"chosen_option",label:"Chosen option",type:"textarea",full:true},{name:"context",label:"Context",type:"textarea",full:true},
   {name:"rationale",label:"Rationale",type:"textarea",full:true}]},
  milestones:{endpoint:"milestones",title:"Milestone",fields:[
@@ -43,12 +44,14 @@ export const configs:Record<string,{endpoint:string;title:string;fields:{name:st
 type FieldValue = string | number;
 type RecordValues = Record<string, FieldValue>;
 
-export function RecordModal({ module, row, projects, tasks, readOnly, onClose, onSave }: {
+export function RecordModal({ module, row, projects, tasks, readOnly, assignToMe, renderDetails, onClose, onSave }: {
   module: string;
   row?: Record<string, unknown>;
   projects: Project[];
   tasks: Task[];
   readOnly: boolean;
+  assignToMe?: boolean;
+  renderDetails?: (locked: boolean, navigate: (next: () => void) => void) => ReactNode;
   onClose: () => void;
   onSave: (values: RecordValues) => Promise<void>;
 }) {
@@ -56,7 +59,9 @@ export function RecordModal({ module, row, projects, tasks, readOnly, onClose, o
   const dialog = useRef<HTMLDialogElement>(null);
   const keepButton = useRef<HTMLButtonElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
+  const discardAction = useRef<(() => void) | null>(null);
   const coreEditor = module === "projects" || module === "tasks";
+  const knowledgeEditor = ["ideas", "research", "decisions"].includes(module);
   const quickCreate = coreEditor && !row?.id && !readOnly;
   const [initialValues] = useState<RecordValues>(() => Object.fromEntries(config.fields.map((field) => {
     const value = row?.[field.name];
@@ -72,7 +77,7 @@ export function RecordModal({ module, row, projects, tasks, readOnly, onClose, o
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const primaryFields = quickCreate ? config.fields.filter((field) => field.required) : config.fields;
   const optionalFields = quickCreate ? config.fields.filter((field) => !field.required) : [];
-  const title = `${readOnly ? "View" : row?.id ? "Edit" : "New"} ${config.title.toLowerCase()}`;
+  const title = assignToMe ? "Quick add task" : `${readOnly ? "View" : row?.id ? "Edit" : "New"} ${config.title.toLowerCase()}`;
   const dependencyIds = String(values.depends_on ?? "").split(",").map((id) => id.trim()).filter(Boolean);
   const prerequisites = tasks.filter((task) => task.id !== row?.id && task.project_id === values.project_id);
 
@@ -97,16 +102,17 @@ export function RecordModal({ module, row, projects, tasks, readOnly, onClose, o
     }
   }, [confirmDiscard]);
 
-  function requestClose() {
+  function requestClose(next = onClose) {
     if (saving || confirmDiscard) return;
-    const dirty = coreEditor && !readOnly && Object.keys(initialValues).some((name) =>
+    const dirty = (coreEditor || knowledgeEditor) && !readOnly && Object.keys(initialValues).some((name) =>
       String(initialValues[name]) !== String(values[name]),
     );
     if (!dirty) {
-      onClose();
+      next();
       return;
     }
     previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    discardAction.current = next;
     setConfirmDiscard(true);
   }
 
@@ -136,6 +142,10 @@ export function RecordModal({ module, row, projects, tasks, readOnly, onClose, o
 
   function renderField(field: typeof config.fields[number]) {
     const value = values[field.name];
+    if (knowledgeEditor && field.type === "textarea") {
+      return <MarkdownField key={field.name} label={field.label} value={String(value)} readOnly={readOnly}
+        onChange={(text) => change(field.name, text)} />;
+    }
     if (field.type === "dependencies") {
       return <fieldset key={field.name} className="field full editor-dependencies">
         <legend>{field.label}</legend>
@@ -175,10 +185,11 @@ export function RecordModal({ module, row, projects, tasks, readOnly, onClose, o
     }}>
       <header className="modalhead">
         <h2 id="record-title">{title}</h2>
-        <button type="button" className="btn" aria-label="Close record" disabled={saving} onClick={requestClose}>×</button>
+        <button type="button" className="btn" aria-label="Close record" disabled={saving} onClick={() => requestClose()}>×</button>
       </header>
       <form className="editor-form" onSubmit={submit}>
         <div className="editor-body">
+          {assignToMe && <p className="muted small">This task is assigned to you when saved.</p>}
           <fieldset className="formgrid editor-fields" disabled={saving || readOnly || confirmDiscard}>
             {primaryFields.map(renderField)}
           </fieldset>
@@ -189,6 +200,7 @@ export function RecordModal({ module, row, projects, tasks, readOnly, onClose, o
               {optionalFields.map(renderField)}
             </fieldset>
           </details>}
+          {renderDetails?.(saving || confirmDiscard, requestClose)}
         </div>
         <footer>
           {error && <p className="error" role="alert">{error}</p>}
@@ -196,9 +208,9 @@ export function RecordModal({ module, row, projects, tasks, readOnly, onClose, o
           <div className="editor-footer">
             {confirmDiscard ? <>
               <button ref={keepButton} className="btn" type="button" onClick={() => setConfirmDiscard(false)}>Keep editing</button>
-              <button className="btn" type="button" onClick={onClose}>Discard changes</button>
+              <button className="btn" type="button" onClick={() => (discardAction.current ?? onClose)()}>Discard changes</button>
             </> : <>
-              <button className="btn" type="button" disabled={saving} onClick={requestClose}>{readOnly ? "Close" : "Cancel"}</button>
+              <button className="btn" type="button" disabled={saving} onClick={() => requestClose()}>{readOnly ? "Close" : "Cancel"}</button>
               {!readOnly && <button className="btn primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save changes"}</button>}
             </>}
           </div>

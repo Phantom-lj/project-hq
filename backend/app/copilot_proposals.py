@@ -2,20 +2,20 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator
-from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import managed_ai
 from app.ai_provider import GenerationRequest, Message, ProviderError, TextProvider
 from app.copilot import get_provider
-from app.copilot_chat import authorized_project, available_providers, get_thread
+from app.copilot_chat import authorized_project, available_providers, get_thread, thread_managed_model
 from app.external_copilot import external_error
-from app.models import CopilotProposal, CopilotTurn, Decision, Idea, Milestone, ProjectTextImport, ResearchItem, Task, Workspace, now_utc
+from app.models import CopilotProposal, CopilotTurn, Decision, Idea, Milestone, ProjectTextImport, ResearchItem, Task, now_utc
 from app.record_writes import create_record, project_for_write, update_record
 from app.schemas import DecisionCreate, IdeaCreate, MilestoneCreate, ResearchCreate, TaskCreate
 from app.services import record_activity
 from app.workspace_ai import workspace_external_provider
-from app.workspace_data import get_data_db, owned_select, scope_workspace
+from app.workspace_data import get_data_db, lock_workspace, owned_select
 
 router = APIRouter(prefix="/api/copilot/chat")
 source_route = "/projects/{project_id}/threads/{thread_id}/turns/{number}/proposal"
@@ -90,16 +90,6 @@ def draft_view(draft: CopilotProposal | ProjectTextImport) -> dict:
     return {"version": 1, "items": draft.items, "status": draft.status, "receipt": draft.receipt}
 
 
-def lock_workspace(request: Request, db: Session) -> None:
-    workspace_id = db.info["workspace_id"]
-    if workspace_id is None:
-        raise HTTPException(403, "Select a workspace.")
-    # Take the write lock as the first statement of this transaction, including on SQLite.
-    db.rollback()
-    db.execute(update(Workspace).where(Workspace.id == workspace_id).values(name=Workspace.name))
-    scope_workspace(request, db, workspace_id)
-
-
 @router.post(source_route)
 def draft_proposal(
     project_id: str, thread_id: str, number: int, payload: DraftRequest, request: Request,
@@ -109,27 +99,61 @@ def draft_proposal(
     draft = db.get(CopilotProposal, (thread_id, number))
     if draft:
         return draft_view(draft)
+    managed_id = thread.managed_model_id
     workspace_id, provider = thread.workspace_id, thread.provider
-    models = available_providers(db)[1]
-    if provider not in models:
-        raise HTTPException(403, "This provider is unavailable for your workspace or role.")
-    if provider == "ollama":
-        model, tokens = models[provider], 1200
+    if managed_id:
+        adapter, model, tokens = managed_ai.resolve(db, thread_managed_model(db, thread, managed_id), payload.allow_external)
     else:
-        if not payload.allow_external:
-            raise HTTPException(422, "Confirm before sending the reply to the external provider.")
-        adapter, model, tokens = workspace_external_provider(db, provider, workspace_id, db.info["workspace_role"])
+        models = available_providers(db)[1]
+        if provider not in models:
+            raise HTTPException(403, "This provider is unavailable for your workspace or role.")
+        if provider == "ollama":
+            model, tokens = models[provider], 1200
+        else:
+            if not payload.allow_external:
+                raise HTTPException(422, "Confirm before sending the reply to the external provider.")
+            adapter, model, tokens = workspace_external_provider(db, provider, workspace_id, db.info["workspace_role"])
     content = turn.answer
     db.rollback()
     items = extract_items(adapter, model, tokens, content)
     lock_workspace(request, db)
-    source(db, project_id, thread_id, number)
+    thread, _ = source(db, project_id, thread_id, number)
+    if managed_id:
+        thread_managed_model(db, thread, managed_id)
     draft = db.get(CopilotProposal, (thread_id, number))
     if not draft:
         draft = CopilotProposal(thread_id=thread_id, turn_number=number, items=items, status="draft")
         db.add(draft)
         db.commit()
     return draft_view(draft)
+
+
+class SaveReply(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    title: str = Field(min_length=1, max_length=260)
+    confirmed: StrictBool
+
+
+@router.post("/projects/{project_id}/threads/{thread_id}/turns/{number}/save")
+def save_reply(project_id: str, thread_id: str, number: int, payload: SaveReply, request: Request,
+               db: Session = Depends(get_data_db)):
+    if not payload.confirmed or "\x00" in payload.title:
+        raise HTTPException(422, "Confirm saving the reply and enter a valid title.")
+    lock_workspace(request, db)
+    _, turn = source(db, project_id, thread_id, number)
+    if turn.saved_research_id:
+        existing = db.scalar(owned_select(db, ResearchItem).where(
+            ResearchItem.id == turn.saved_research_id, ResearchItem.project_id == project_id))
+        if existing:
+            return {"id": existing.id}
+    record = create_record(db, ResearchItem, ResearchCreate(
+        title=payload.title, summary=turn.answer, project_id=project_id, kind="AI response",
+    ), "research")
+    turn.saved_research_id = record["id"]
+    record_activity(db, "ai_approved", "research", record["id"],
+                    f"Saved Copilot reply: {payload.title} · reply {thread_id}/{number}", project_id=project_id)
+    db.commit()
+    return {"id": record["id"]}
 
 
 def extract_items(adapter: TextProvider, model: str, tokens: int, content: str) -> list[dict]:
@@ -256,7 +280,7 @@ def apply_draft(
         saved.append({"index": item.index, "kind": kind, "id": result["id"], "operation": operation,
                       "title": item.title, "details": item.details})
         record_activity(db, "ai_approved", namespace, result["id"],
-                        f"Approved Copilot proposal: {item.title} · {provenance}")
+                        f"Approved Copilot proposal: {item.title} · {provenance}", project_id=destination)
 
     draft.receipt = {"destination_project_id": destination, "provider": provider,
                      "approved_at": now_utc().isoformat(), "approved_by": db.info["account_id"], "items": saved}

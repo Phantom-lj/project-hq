@@ -1,19 +1,20 @@
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import managed_ai
 from app.ai_provider import TextProvider
 from app.copilot import get_provider
 from app.copilot_chat import authorized_project, available_providers
-from app.copilot_proposals import Approval, DraftRequest, apply_draft, discard_draft, draft_view, extract_items, lock_workspace
+from app.copilot_proposals import Approval, DraftRequest, apply_draft, discard_draft, draft_view, extract_items
 from app.models import ProjectTextImport, ResearchItem
 from app.record_writes import create_record
 from app.schemas import ResearchCreate
 from app.workspace_ai import ProviderName, workspace_external_provider
-from app.workspace_data import get_data_db, owned_get, owned_select
+from app.workspace_data import get_data_db, lock_workspace, owned_get, owned_select
 
 router = APIRouter(prefix="/api/copilot/projects/{project_id}/imports")
 MAX_IMPORT_BYTES = 16_000
@@ -40,7 +41,14 @@ class ImportRequest(BaseModel):
 
 
 class ImportDraftRequest(DraftRequest):
-    provider: ProviderName
+    provider: ProviderName | None = None
+    managed_model_id: str | None = Field(default=None, min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def one_provider(self):
+        if (self.provider is None) == (self.managed_model_id is None):
+            raise ValueError("Select one AI model.")
+        return self
 
 
 def authorize_import(db: Session, project_id: str) -> None:
@@ -64,7 +72,8 @@ def import_source(db: Session, project_id: str, research_id: str, *, lock_record
 def import_view(entry: ProjectTextImport, record: ResearchItem) -> dict:
     return {
         "id": record.id, "title": record.title, "format": entry.format, "content": record.summary,
-        "provider": entry.provider, "proposal": draft_view(entry) if entry.status != "saved" else None,
+        "provider": entry.provider, "managed_model_id": entry.managed_model_id, "model": entry.model,
+        "proposal": draft_view(entry) if entry.status != "saved" else None,
     }
 
 
@@ -108,17 +117,23 @@ def draft_import(
     if entry.status != "saved":
         return draft_view(entry)
     provider = payload.provider
-    models = available_providers(db)[1]
-    if provider not in models:
-        raise HTTPException(403, "This provider is unavailable for your workspace or role.")
-    if provider == "ollama":
-        model, tokens = models[provider], 1200
+    managed_id = payload.managed_model_id
+    if managed_id:
+        managed = managed_ai.require_model(db, managed_id)
+        provider = managed.provider
+        adapter, model, tokens = managed_ai.resolve(db, managed, payload.allow_external)
     else:
-        if not payload.allow_external:
-            raise HTTPException(422, "Confirm before sending the imported text to the external provider.")
-        adapter, model, tokens = workspace_external_provider(
-            db, provider, db.info["workspace_id"], db.info["workspace_role"],
-        )
+        models = available_providers(db)[1]
+        if provider not in models:
+            raise HTTPException(403, "This provider is unavailable for your workspace or role.")
+        if provider == "ollama":
+            model, tokens = models[provider], 1200
+        else:
+            if not payload.allow_external:
+                raise HTTPException(422, "Confirm before sending the imported text to the external provider.")
+            adapter, model, tokens = workspace_external_provider(
+                db, provider, db.info["workspace_id"], db.info["workspace_role"],
+            )
     content, version = record.summary, record.updated_at.isoformat()
     if not content.strip() or len(content.encode("utf-8")) > MAX_IMPORT_BYTES:
         raise HTTPException(422, "This source needs nonempty text within the import size limit.")
@@ -127,9 +142,12 @@ def draft_import(
     lock_workspace(request, db)
     entry, record = import_source(db, project_id, research_id, lock_record=True)
     if entry.status == "saved":
+        if managed_id:
+            managed_ai.require_model(db, managed_id, expected=(provider, model))
         if version != record.updated_at.isoformat():
             raise HTTPException(409, "The imported record changed. Reload it before extracting proposals.")
         entry.provider, entry.source_version, entry.items, entry.status = provider, version, items, "draft"
+        entry.managed_model_id, entry.model = managed_id, model
         db.commit()
     return draft_view(entry)
 

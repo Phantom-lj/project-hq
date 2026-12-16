@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, with_config
 from typing_extensions import TypedDict
 
 ProjectName = Annotated[str, Field(max_length=160)]
@@ -57,6 +57,7 @@ class TaskCreate(BaseModel):
     document_url: str = ""
 
 
+@with_config(ConfigDict(extra="forbid"))
 class TaskPatch(TypedDict, total=False):
     title: RecordTitle
     description: str
@@ -73,6 +74,7 @@ class IdeaCreate(BaseModel):
     title: RecordTitle = Field(min_length=1)
     description: str = ""
     category: Category = "General"
+    tags: Tags = ""
     status: Status = "Inbox"
     impact: IdeaScore = 5
     effort: IdeaScore = 5
@@ -83,6 +85,7 @@ class IdeaPatch(TypedDict, total=False):
     title: RecordTitle
     description: str
     category: Category
+    tags: Tags
     status: Status
     impact: IdeaScore
     effort: IdeaScore
@@ -113,6 +116,7 @@ class DecisionCreate(BaseModel):
     context: str = ""
     chosen_option: str = ""
     rationale: str = ""
+    tags: Tags = ""
 
 
 class DecisionPatch(TypedDict, total=False):
@@ -121,6 +125,7 @@ class DecisionPatch(TypedDict, total=False):
     context: str
     chosen_option: str
     rationale: str
+    tags: Tags
 
 
 class MilestoneCreate(BaseModel):

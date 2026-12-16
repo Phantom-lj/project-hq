@@ -1,10 +1,10 @@
 from fastapi import Depends, Header, HTTPException, Request
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.identity import identity_settings, require_session, require_write_origin
-from app.models import WorkspaceMembership
+from app.models import Workspace, WorkspaceMembership
 
 
 def get_data_db(
@@ -59,6 +59,16 @@ def owned_select(db: Session, model, *columns):
     return select(*(columns or (model,))).select_from(model).where(
         model.workspace_id == db.info["workspace_id"]
     )
+
+
+def lock_workspace(request: Request, db: Session, *, read_only: bool = False) -> None:
+    workspace_id = db.info["workspace_id"]
+    if workspace_id is None:
+        raise HTTPException(403, "Select a workspace.")
+    # Make this the first statement of the transaction, including on SQLite.
+    db.rollback()
+    db.execute(update(Workspace).where(Workspace.id == workspace_id).values(name=Workspace.name))
+    scope_workspace(request, db, workspace_id, read_only=read_only)
 
 
 def owned_get(db: Session, model, entity_id: str):

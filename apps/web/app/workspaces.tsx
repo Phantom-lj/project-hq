@@ -2,7 +2,7 @@
 
 import { FormEvent, ReactNode, useEffect, useState } from "react";
 
-export type Workspace = { id: string; name: string; role: "owner" | "editor" | "viewer" };
+export type Workspace = { id: string; name: string; role: "owner" | "editor" | "viewer"; is_demo?: boolean };
 type Account = { account_id: string; email: string };
 type Member = { account_id: string; role: Workspace["role"] };
 
@@ -86,6 +86,29 @@ export function WorkspacePicker({
     }
   }
 
+  async function openDemo() {
+    const existing = workspaces?.find((item) => item.is_demo);
+    if (existing) {
+      onWorkspaceChange(existing.id);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const workspace: Workspace = await workspaceRequest(api, "/demo", { method: "POST" });
+      setWorkspaces((items) => [...(items ?? []).filter((item) => item.id !== workspace.id), workspace]);
+      onWorkspaceChange(workspace.id);
+    } catch (exception) {
+      setError((exception as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const demoButton = <button className="btn" type="button" onClick={openDemo} disabled={busy}>
+    {workspaces?.some((item) => item.is_demo) ? "Open demo workspace" : "Try sample workspace"}
+  </button>;
+
   const controls = (
       <section className="workspace-controls" aria-label="Workspace controls">
         <div>
@@ -112,6 +135,7 @@ export function WorkspacePicker({
               <input id="new-workspace" value={name} onChange={(event) => setName(event.target.value)} maxLength={160} required />
               <button className="btn primary" disabled={busy || !name.trim()}>Create workspace</button>
             </form>}
+            {active && !active.is_demo && demoButton}
             <form action={`${api}/api/auth/logout`} method="post">
               <button className="btn" type="submit">Sign out</button>
             </form>
@@ -120,7 +144,7 @@ export function WorkspacePicker({
         {error && <p className="error" role="alert">{error}</p>}
       </section>
   );
-  if (active) return renderDashboard(active, controls, active.role === "owner"
+  if (active) return renderDashboard(active, controls, active.role === "owner" && !active.is_demo
     ? <MemberManager api={api} workspace={active} key={active.id} /> : undefined);
   if ((!workspaces && !error) || soleWorkspace) return <main className="identity-screen"><p role="status">Opening your workspaces…</p></main>;
 
@@ -135,6 +159,7 @@ export function WorkspacePicker({
           </label>
           <button className="btn primary" disabled={busy || !name.trim()}>Create workspace</button>
         </form>
+        {demoButton}
       </section>
     </main>
   );

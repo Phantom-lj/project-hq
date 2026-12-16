@@ -1,11 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { aiProviderLabels } from "./ai-settings";
 import { CopilotProposal, type Draft } from "./copilot-proposal";
+import { ModelPicker, providerLabel, useCopilotModels, type Provider } from "./copilot-models";
 import type { Project } from "./project-list";
 
-type Provider = keyof typeof aiProviderLabels;
-type ProviderOptions = { default_provider: Provider; models: Partial<Record<Provider, string>> };
-type Import = { id: string; title: string; content: string; format: "text" | "markdown"; provider: Provider | null; proposal: Draft | null };
+type Import = { id: string; title: string; content: string; format: "text" | "markdown"; provider: Provider | null;
+  managed_model_id: string | null; model: string | null; proposal: Draft | null };
 type Requester = (url: string, init?: RequestInit) => Promise<Response>;
 
 async function readJson<T>(response: Response): Promise<T> {
@@ -16,7 +15,7 @@ async function readJson<T>(response: Response): Promise<T> {
 
 export function TextImport({ api, projects, request }: { api: string; projects: Project[]; request: Requester }) {
   const [projectId, setProjectId] = useState("");
-  const selected = projects.find((item) => item.id === projectId);
+  const selected = projects.find((item) => item.id === projectId) ?? (projects.length === 1 ? projects[0] : undefined);
   if (!projects.length) return <section className="empty"><h2>No projects to import into</h2><p>Create a project first.</p></section>;
   return <section className="panel stack copilot-chat">
     <h2>Import text</h2>
@@ -38,11 +37,10 @@ function ProjectImports({ api, projects, request, project }: { api: string; proj
   const [content, setContent] = useState("");
   const [saved, setSaved] = useState<Import>();
   const [imports, setImports] = useState<Pick<Import, "id" | "title">[]>([]);
-  const [options, setOptions] = useState<ProviderOptions>();
-  const [provider, setProvider] = useState<Provider>("ollama");
+  const models = useCopilotModels(api, request);
+  const { choice } = models;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [providerError, setProviderError] = useState(false);
   const bytes = new TextEncoder().encode(content).length;
 
   useEffect(() => {
@@ -52,12 +50,6 @@ function ProjectImports({ api, projects, request, project }: { api: string; proj
       if (!controller.signal.aborted) setImports((current) => [...current, ...items.filter((item) =>
         !current.some((entry) => entry.id === item.id))]);
     }).catch((cause: Error) => { if (!controller.signal.aborted) setError(cause.message); });
-    request(`${api}/api/copilot/chat/providers`, init).then(readJson<ProviderOptions>).then((value) => {
-      if (!controller.signal.aborted) {
-        setOptions(value);
-        setProvider(value.default_provider);
-      }
-    }).catch(() => { if (!controller.signal.aborted) setProviderError(true); });
     return () => controller.abort();
   }, [api, endpoint, request]);
 
@@ -122,20 +114,23 @@ function ProjectImports({ api, projects, request, project }: { api: string; proj
         <summary>View original {saved.format === "markdown" ? "Markdown" : "text"}</summary>
         <pre className="import-original">{saved.content}</pre>
       </details>
-      {!saved.proposal && options && Object.keys(options.models).length > 0 && <label className="field">Extraction provider
-        <select value={provider} onChange={(event) => setProvider(event.target.value as Provider)}>
-          {Object.entries(options.models).map(([name, model]) => <option key={name} value={name}>
-            {aiProviderLabels[name as Provider]} · {model}
-          </option>)}
-        </select>
-      </label>}
-      {saved.proposal || options?.models[provider] ? <CopilotProposal
-        key={`${saved.id}-${saved.provider ?? provider}`} api={api} request={request} projects={projects}
-        sourceProjectId={project.id} provider={saved.provider ?? provider} source="import" excludedId={saved.id}
+      {!saved.proposal && choice && <ModelPicker choices={models.choices} choice={choice} onChange={models.setKey} />}
+      {saved.proposal && saved.provider && <p className="muted small">
+        {providerLabel(saved.provider, saved.managed_model_id ? "managed" : saved.provider === "ollama" ? "local" : "custom")}
+        {saved.model && ` · ${saved.model}`}
+      </p>}
+      {saved.proposal || choice ? <CopilotProposal
+        key={`${saved.id}-${saved.managed_model_id ? `managed:${saved.managed_model_id}` : saved.provider ?? choice?.key}`}
+        api={api} request={request} projects={projects}
+        sourceProjectId={project.id} provider={saved.provider ?? choice?.provider ?? "ollama"}
+        managedId={saved.managed_model_id ?? choice?.managedId} source="import" excludedId={saved.id}
         onDraft={(proposal) => setSaved((current) => current?.id === saved.id
-          ? { ...current, provider: current.provider ?? provider, proposal } : current)}
+          ? { ...current, provider: current.provider ?? choice?.provider ?? null,
+            managed_model_id: current.proposal ? current.managed_model_id : choice?.managedId ?? null,
+            model: current.model ?? choice?.model ?? null, proposal } : current)}
         initialDraft={saved.proposal ?? undefined} url={`${endpoint}/${saved.id}/proposal`} />
-        : <p className="muted">{providerError ? "Could not check AI availability." : "Configure an AI provider to extract optional proposals."}</p>}
+        : <p className="muted">{models.loading ? "Checking model availability…"
+          : models.unavailable ? "Could not check model availability." : "An AI model is needed to draft optional proposals."}</p>}
     </>}
   </>;
 }

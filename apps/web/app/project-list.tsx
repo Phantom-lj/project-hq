@@ -7,6 +7,9 @@ export type Project = {
   status?: string;
   description?: string;
   progress?: number;
+  completion_percent?: number | null;
+  target_date?: string;
+  documents_url?: string;
   priority?: string;
   next_action?: string;
 };
@@ -18,7 +21,7 @@ function statusLabel(status?: string) {
 }
 
 export function ProjectCard({ project, onOpen }: { project: Project; onOpen: () => void }) {
-  const progress = Math.min(100, Math.max(0, project.progress ?? 0));
+  const progress = project.completion_percent;
   return (
     <article className="projectcard">
       <div className="projecttop">
@@ -27,8 +30,8 @@ export function ProjectCard({ project, onOpen }: { project: Project; onOpen: () 
       </div>
       {project.description && <p className="project-description">{project.description}</p>}
       <div>
-        <div className="rowbetween small"><span>Progress</span><span>{progress}%</span></div>
-        <progress className="project-progress" value={progress} max={100} aria-label={`${project.name} progress`} />
+        <div className="rowbetween small"><span>Task progress</span><span>{progress == null ? "No tasks yet" : `${progress}%`}</span></div>
+        {progress != null && <progress className="project-progress" value={progress} max={100} aria-label={`${project.name} progress`} />}
       </div>
       {project.next_action && <p className="project-next"><strong>Next action</strong>{project.next_action}</p>}
       <div className="rowbetween project-actions">

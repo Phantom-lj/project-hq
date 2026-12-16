@@ -88,7 +88,7 @@ export function AISettings({ api, workspaceId, request }: {
       <label><input type="checkbox" checked={policy.external_enabled} disabled={busy}
         onChange={(event) => setPolicy({ ...policy, external_enabled: event.target.checked })} /> Enable external AI</label>
       <p className="muted small">Ollama runs on your local installation. OpenAI and Gemini process requests on their servers and may use your paid API quota. Copilot asks for confirmation before sending project content externally.</p>
-      <p className="muted small">Presets can send selected project and task fields. Chat can send your question, up to three recent exchanges, and selected fields from the project, tasks, milestones, ideas, research, and decisions. Drafting proposals can send an AI reply or the saved text or Markdown you imported. Saving the original uses no AI.</p>
+      <p className="muted small">Presets can send selected project and task fields. Briefings and risk analysis can also send selected milestones and calculated project metrics. Chat can send your question, up to three recent exchanges, and selected fields from the project, tasks, milestones, ideas, research, and decisions. Drafting proposals can send an AI reply or the saved text or Markdown you imported. Saving the original uses no AI.</p>
       <div><button className="btn primary" disabled={busy}>Save workspace AI settings</button></div>
     </form>
     <form className="stack" onSubmit={saveProvider}>

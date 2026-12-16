@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.ai_provider import GenerationRequest, Message, ProviderError
 from app.database import get_db
 from app.external_copilot import ExternalName, configure_external_provider, external_error, external_provider
+from app.managed_ai import configured_catalog
 from app.models import WorkspaceAIProvider, WorkspaceAISettings
 from app.ollama_provider import OllamaProvider
 from app.workspaces import acting_account, owner_workspace
@@ -82,7 +83,7 @@ def view(db: Session, workspace_id: str):
     ))}
     return {
         "default_provider": policy.default_provider if policy else "ollama",
-        "external_enabled": policy.external_enabled if policy else False,
+        "external_enabled": policy.external_enabled if policy else bool(configured_catalog()),
         "providers": {
             name: {
                 "model": configs[name].model if name in configs else (
@@ -97,7 +98,7 @@ def view(db: Session, workspace_id: str):
 def ensure_policy(db: Session, workspace_id: str) -> WorkspaceAISettings:
     policy = db.get(WorkspaceAISettings, workspace_id)
     if policy is None:
-        policy = WorkspaceAISettings(workspace_id=workspace_id)
+        policy = WorkspaceAISettings(workspace_id=workspace_id, external_enabled=bool(configured_catalog()))
         db.add(policy)
         try:
             db.flush()

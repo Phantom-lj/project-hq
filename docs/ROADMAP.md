@@ -9,11 +9,13 @@ At each milestone, record the tests that ran, the results, and any remaining gap
 ## Portfolio development priorities
 
 - **Priority 5 — AI-enabled MVP checkpoint.** Local verification passed. The user reports live OpenAI and Gemini acceptance passed and approved the local `v0.5.1-ai-mvp` checkpoint.
-- **Priority 6 — Frictionless AI and Copilot.** Add managed OpenAI and Gemini access with a configurable default and model catalog. Retain custom keys and Ollama, protect shared usage, and improve conversation controls. [Proposed design and acceptance criteria](PRIORITY_6.md)
-- **Priority 7 — Personal productivity.** My Tasks, deadlines, filters, sorting, subtasks, and quick task creation.
-- **Priority 8 — Project delivery.** Project progress and health, activity feed, calendar, timeline, and AI project briefings.
-- **Priority 9 — Knowledge management.** Rich text or Markdown editing, attachments, tags, related records, and export.
-- **Priority 10 — Portfolio differentiators.** Natural-language project creation, AI-generated project plans, project templates, and a command palette. Reuse human review for AI-generated changes.
+- **Priority 6 — Frictionless AI and Copilot.** Implemented managed models across chat, presets, imports, and record proposals, with shared usage limits and conversation management. Local checks passed and the user reports that manual verification passed. [Setup and live acceptance](MANAGED_AI_ACCEPTANCE.md) · [Build evidence](BUILD_STATUS.md#priority-6--managed-ai-and-conversation-management)
+- **Priority 7 — Personal productivity.** Implemented My Tasks, deadline views, filters, sorting, quick creation, subtasks, and checklists. Local regression and browser verification passed. The user accepted Priority 7. [Manual verification](MY_TASKS.md) · [Build evidence](BUILD_STATUS.md#priority-7--personal-productivity)
+- **Priority 8 — Project intelligence.** Implemented calculated progress and health, milestone progress, recent project activity, calendar and timeline, a copyable progress report, and project briefings and risk analysis. Local verification passed and the user accepted the milestone. [Manual verification](PROJECT_INTELLIGENCE.md) · [Build evidence](BUILD_STATUS.md#priority-8--project-intelligence)
+- **Priority 9 — Knowledge Hub.** Implemented the Research, Decisions, and Ideas libraries with Markdown preview, tags and filters, bookmarks, related records, restricted attachments, workspace search, and exports. Local verification passed and the user accepted the milestone. [Manual verification](KNOWLEDGE_HUB.md) · [Build evidence](BUILD_STATUS.md#priority-9--knowledge-hub)
+- **Priority 10 — Portfolio differentiators.** Implemented natural-language planning with explicit approval, editable project templates, quick actions for navigation and record creation, on-demand daily AI briefings, and an opt-in private demo workspace. The user reports that final manual acceptance for Priorities 6–10 passed, including live Gemini, OpenAI, and Ollama. [Manual verification](FINAL_ACCEPTANCE.md) · [Build evidence](BUILD_STATUS.md)
+
+The local feature-complete checkpoint is `v0.5.2-feature-complete`. The visual overhaul awaits separate design guidance.
 
 After functional development, plan the visual overhaul with separate design guidance. Scope includes branding and logo, public landing page, customized authentication, design system, dashboard and project screens, Copilot, responsive layouts, and an interactive recruiter demonstration workspace.
 

@@ -1,11 +1,12 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 
-export type View = "dashboard" | "projects" | "tasks" | "ideas" | "research" | "decisions" | "milestones" | "ai" | "copilot" | "activity" | "settings";
+export type View = "dashboard" | "projects" | "tasks" | "my-tasks" | "ideas" | "research" | "decisions" | "milestones" | "ai" | "copilot" | "activity" | "settings";
 
 const navigation = [
   { view: "dashboard", label: "Overview", icon: "◫" },
   { view: "projects", label: "Projects", icon: "▦" },
   { view: "tasks", label: "Tasks", icon: "✓" },
+  { view: "my-tasks", label: "My Tasks", icon: "✓" },
   { view: "ideas", label: "Knowledge", icon: "◇" },
   { view: "copilot", label: "Copilot", icon: "✦" },
   { view: "settings", label: "Settings", icon: "⚙" },
@@ -18,7 +19,7 @@ export const knowledgeViews = [
 ] as const;
 
 export function AppShell({
-  view, onNavigate, controls, workspaceName, query, onQuery, onSearch, children, showCopilot,
+  view, onNavigate, controls, workspaceName, query, onQuery, onSearch, children, showCopilot, onCommands,
 }: {
   view: View;
   onNavigate: (view: View) => void;
@@ -29,6 +30,7 @@ export function AppShell({
   onSearch: (event: FormEvent) => void;
   children: ReactNode;
   showCopilot: boolean;
+  onCommands?: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const selected = knowledgeViews.some((item) => item.view === view) ? "ideas"
@@ -48,9 +50,11 @@ export function AppShell({
           <button className="btn" type="submit">Search</button>
         </form>
         <button className="btn hq-menu" type="button" aria-expanded={menuOpen} aria-controls="main-navigation" onClick={() => setMenuOpen(!menuOpen)}>Menu</button>
+        {onCommands && <button className="btn hq-commands" type="button" aria-haspopup="dialog"
+          aria-keyshortcuts="Control+k Meta+k" onClick={onCommands}>Quick actions</button>}
       </header>
       <nav id="main-navigation" className={`sidebar hq-navigation ${menuOpen ? "is-open" : ""}`} aria-label="Main navigation">
-        {navigation.filter((item) => showCopilot || item.view !== "copilot").map(({ view: target, label, icon }) => (
+        {navigation.filter((item) => showCopilot || (item.view !== "copilot" && item.view !== "my-tasks")).map(({ view: target, label, icon }) => (
           <button key={target} className={`navitem ${selected === target ? "active" : ""}`}
             aria-current={selected === target ? "page" : undefined}
             onClick={() => { onNavigate(target); setMenuOpen(false); }}>

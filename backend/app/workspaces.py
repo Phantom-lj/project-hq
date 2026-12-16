@@ -3,14 +3,16 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from typing_extensions import Annotated
 
 from app.database import get_db
 from app.identity import require_identity, require_session, require_write_origin
-from app.models import IdentityAccount, Workspace, WorkspaceMembership
+from app.models import DemoWorkspace, IdentityAccount, Task, Workspace, WorkspaceAISettings, WorkspaceMembership
+from app.portfolio_content import seed_demo
+from app.project_intelligence import utc_day
 
 router = APIRouter(prefix="/api/workspaces", tags=["workspaces"], dependencies=[Depends(require_identity)])
 
@@ -49,8 +51,8 @@ def owner_workspace(db: Session, workspace_id: UUID, account_id: str, *, write=F
     return workspace
 
 
-def workspace_view(workspace: Workspace, role: str):
-    return {"id": workspace.id, "name": workspace.name, "role": role}
+def workspace_view(workspace: Workspace, role: str, is_demo: bool = False):
+    return {"id": workspace.id, "name": workspace.name, "role": role, **({"is_demo": True} if is_demo else {})}
 
 
 def member_view(member: WorkspaceMembership):
@@ -60,10 +62,11 @@ def member_view(member: WorkspaceMembership):
 @router.get("")
 def list_workspaces(account_id: str = Depends(acting_account), db: Session = Depends(get_db)):
     result = db.execute(
-        select(Workspace, WorkspaceMembership.role).join(WorkspaceMembership)
+        select(Workspace, WorkspaceMembership.role, DemoWorkspace.workspace_id).join(WorkspaceMembership)
+        .outerjoin(DemoWorkspace, DemoWorkspace.workspace_id == Workspace.id)
         .where(WorkspaceMembership.account_id == account_id).order_by(Workspace.name, Workspace.id)
     )
-    return {"items": [workspace_view(workspace, role) for workspace, role in result]}
+    return {"items": [workspace_view(workspace, role, demo_id is not None) for workspace, role, demo_id in result]}
 
 
 @router.post("", status_code=201)
@@ -75,6 +78,29 @@ def create_workspace(
     db.flush()
     db.add(WorkspaceMembership(workspace_id=workspace.id, account_id=account_id, role="owner"))
     result = workspace_view(workspace, "owner")
+    db.commit()
+    return result
+
+
+@router.post("/demo", status_code=201)
+def create_demo_workspace(account_id: str = Depends(acting_account), db: Session = Depends(get_db)):
+    # Acquire a write lock before the lookup so repeated requests share one workspace.
+    db.rollback()
+    db.execute(update(IdentityAccount).where(IdentityAccount.id == account_id).values(id=IdentityAccount.id))
+    demo = db.get(DemoWorkspace, account_id)
+    if demo:
+        return workspace_view(db.get(Workspace, demo.workspace_id), "owner", True)
+    workspace = Workspace(id=str(uuid4()), name="Demo · Community bike-share")
+    db.add(workspace)
+    db.flush()
+    db.add_all([
+        WorkspaceMembership(workspace_id=workspace.id, account_id=account_id, role="owner"),
+        DemoWorkspace(account_id=account_id, workspace_id=workspace.id),
+        WorkspaceAISettings(workspace_id=workspace.id, default_provider="ollama", external_enabled=False),
+    ])
+    db.info["workspace_id"] = workspace.id
+    seed_demo(db, account_id, utc_day())
+    result = workspace_view(workspace, "owner", True)
     db.commit()
     return result
 
@@ -94,6 +120,8 @@ def add_member(
     account_id: str = Depends(acting_account), db: Session = Depends(get_db),
 ):
     workspace = owner_workspace(db, workspace_id, account_id, write=True)
+    if db.scalar(select(DemoWorkspace.workspace_id).where(DemoWorkspace.workspace_id == workspace.id)):
+        raise HTTPException(403, "Demo workspaces are private to the person who created them.")
     target_id = str(payload.account_id)
     target = db.get(IdentityAccount, target_id)
     if target is None or target.issuer != require_identity().issuer:
@@ -138,6 +166,10 @@ def remove_member(
     workspace_id: UUID, member_id: UUID,
     account_id: str = Depends(acting_account), db: Session = Depends(get_db),
 ):
-    db.delete(editable_member(db, workspace_id, account_id, member_id))
+    member = editable_member(db, workspace_id, account_id, member_id)
+    db.execute(update(Task).where(
+        Task.workspace_id == member.workspace_id, Task.assignee_account_id == member.account_id,
+    ).values(assignee_account_id=None))
+    db.delete(member)
     db.commit()
     return Response(status_code=204)

@@ -85,7 +85,7 @@ python -m alembic current
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-The revision should be `0007 (head)`. Open [API docs](http://localhost:8000/docs) or [API health](http://localhost:8000/api/health). A fresh database reports version `0.5.0` and zero projects, tasks, and ideas.
+The revision should be `0013 (head)`. Open [API docs](http://localhost:8000/docs) or [API health](http://localhost:8000/api/health). A fresh database reports version `0.5.0` and zero projects, tasks, and ideas.
 
 ### 3. Start frontend in a second terminal
 

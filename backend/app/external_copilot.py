@@ -74,14 +74,20 @@ def external_provider(name: ExternalName, workspace_id: str, role: str) -> tuple
     return configure_external_provider(name, key, model)
 
 
-def configure_external_provider(name: ExternalName, key: str, model: str) -> tuple[TextProvider, str, int]:
+def configure_external_provider(
+    name: ExternalName, key: str, model: str, *, managed: bool = False,
+) -> tuple[TextProvider, str, int]:
     try:
         timeout = bounded_setting("PROJECT_HQ_EXTERNAL_AI_TIMEOUT_SECONDS", "30", 1, 90)
-        per_minute = bounded_setting("PROJECT_HQ_EXTERNAL_AI_REQUESTS_PER_MINUTE", "6", 1, 60)
+        if not managed:
+            per_minute = bounded_setting("PROJECT_HQ_EXTERNAL_AI_REQUESTS_PER_MINUTE", "6", 1, 60)
         output_tokens = bounded_setting("PROJECT_HQ_EXTERNAL_AI_MAX_OUTPUT_TOKENS", "1024", 256, 4096)
     except ValueError:
         raise HTTPException(503, "External Copilot limits are misconfigured.") from None
-    return LimitedProvider(name, PROVIDERS[name](key, timeout), per_minute), model, output_tokens
+    adapter = PROVIDERS[name](key, timeout)
+    if managed:
+        return adapter, model, output_tokens
+    return LimitedProvider(name, adapter, per_minute), model, output_tokens
 
 
 def external_error(error: ProviderError) -> HTTPException:

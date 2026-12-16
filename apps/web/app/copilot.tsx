@@ -1,25 +1,24 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import type { Project } from "./project-list";
 import { aiProviderLabels } from "./ai-settings";
 import { CopilotChat } from "./copilot-chat";
 import { TextImport } from "./text-import";
+import { ModelPicker, useCopilotModels } from "./copilot-models";
+import { localCalendarDate } from "./calendar-date";
 
 const prompts = [
   ["summary", "Summarize project"],
   ["suggestions", "Suggest tasks"],
   ["priorities", "Recommend priorities"],
   ["blockers", "Analyze blockers"],
+  ["briefing", "Project briefing"],
+  ["daily_briefing", "Daily briefing"],
+  ["risk", "Analyze project risks"],
 ] as const;
 type Intent = typeof prompts[number][0];
-type ExternalProvider = "openai" | "gemini";
-type Availability = {
-  enabled: boolean;
-  local_enabled?: boolean;
-  local_model?: string | null;
-  external_provider?: ExternalProvider;
-  external_model?: string;
-};
-type Answer = { answer: string; facts: string[]; source: { project: string; total_tasks: number; included_tasks: string[] } };
+const intelligencePrompts: Intent[] = ["briefing", "daily_briefing", "risk"];
+type Answer = { answer: string; facts: string[];
+  source: { project: string; total_tasks: number; included_tasks: string[]; included_milestones?: string[] } };
 
 type CopilotProps = {
   api: string;
@@ -42,36 +41,30 @@ export function Copilot(props: CopilotProps) {
   </div>;
 }
 
-function CopilotPresets({ api, projects, request }: CopilotProps) {
-  const [availability, setAvailability] = useState<Availability>();
-  const [useExternal, setUseExternal] = useState(false);
+export function ProjectBriefing({ api, project, request, asOf }: {
+  api: string; project: Project; request: CopilotProps["request"]; asOf: string;
+}) {
+  return <CopilotPresets api={api} projects={[project]} request={request} intelligenceOnly asOf={asOf} />;
+}
+
+function CopilotPresets({ api, projects, request, intelligenceOnly = false, asOf }: Omit<CopilotProps, "canEdit"> & {
+  intelligenceOnly?: boolean; asOf?: string;
+}) {
+  const models = useCopilotModels(api, request);
+  const { choice } = models;
   const [consent, setConsent] = useState(false);
   const [project, setProject] = useState("");
-  const [intent, setIntent] = useState<Intent>("summary");
+  const [intent, setIntent] = useState<Intent>(intelligenceOnly ? "briefing" : "summary");
   const [result, setResult] = useState<Answer>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const projectId = projects.some((item) => item.id === project) ? project : "";
-  const externalProvider = useExternal ? availability?.external_provider : undefined;
-
-  useEffect(() => {
-    const controller = new AbortController();
-    request(`${api}/api/copilot/status`, { signal: controller.signal }).then(async (response) => {
-      if (!response.ok) throw new Error();
-      const data: Availability = await response.json();
-      if (!controller.signal.aborted) {
-        setAvailability(data);
-        setUseExternal(Boolean(data.external_provider));
-      }
-    }).catch(() => {
-      if (!controller.signal.aborted) setError("Could not check Copilot availability. Reopen Copilot to try again.");
-    });
-    return () => controller.abort();
-  }, [api, request]);
+  const projectId = projects.some((item) => item.id === project) ? project : projects.length === 1 ? projects[0].id : "";
+  const external = choice && choice.provider !== "ollama";
+  const intelligence = intelligencePrompts.includes(intent);
 
   async function ask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!projectId || busy || (externalProvider && !consent)) return;
+    if (!choice || !projectId || busy || (external && !consent)) return;
     setBusy(true);
     setConsent(false);
     setError("");
@@ -80,7 +73,12 @@ function CopilotPresets({ api, projects, request }: CopilotProps) {
       const response = await request(`${api}/api/copilot/ask`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ project_id: projectId, intent, external_provider: externalProvider }),
+        body: JSON.stringify({
+          project_id: projectId, intent, allow_external: consent,
+          ...(intelligence ? { as_of: asOf ?? localCalendarDate() } : {}),
+          ...(choice.managedId ? { managed_model_id: choice.managedId }
+            : external ? { external_provider: choice.provider } : {}),
+        }),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -94,10 +92,9 @@ function CopilotPresets({ api, projects, request }: CopilotProps) {
     }
   }
 
-  if (availability === undefined) return error ? <p role="alert" className="notice hq-error">{error}</p>
-    : <p role="status" className="loading">Checking Copilot availability…</p>;
-  if (!availability.enabled) return <section className="empty"><h2>Copilot is turned off</h2>
-    <p>Use a local Ollama model or ask a workspace owner to configure an external provider.</p>
+  if (models.loading) return <p role="status" className="loading">Checking Copilot availability…</p>;
+  if (!choice) return <section className="empty"><h2>{models.unavailable ? "Could not check model availability" : "No AI model is available"}</h2>
+    <p>Ask a workspace owner about the available AI options.</p>
   </section>;
   if (!projects.length) return <section className="empty"><h2>No projects to analyze</h2>
     <p>Copilot will be available when this workspace has a project.</p>
@@ -106,8 +103,8 @@ function CopilotPresets({ api, projects, request }: CopilotProps) {
   return (
     <div className="copilot-layout">
       <form className="panel stack" onSubmit={ask}>
-        <h2>Ask about a project</h2>
-        <label className="field">Project
+        <h2>{intelligenceOnly ? "Project briefing and risks" : "Ask about a project"}</h2>
+        {!intelligenceOnly && <label className="field">Project
           <select required value={projectId} disabled={busy} onChange={(event) => {
             setProject(event.target.value);
             setConsent(false);
@@ -117,7 +114,7 @@ function CopilotPresets({ api, projects, request }: CopilotProps) {
             <option value="">Choose a project</option>
             {projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
-        </label>
+        </label>}
         <label className="field">Request
           <select value={intent} disabled={busy} onChange={(event) => {
             setIntent(event.target.value as Intent);
@@ -125,34 +122,29 @@ function CopilotPresets({ api, projects, request }: CopilotProps) {
             setResult(undefined);
             setError("");
           }}>
-            {prompts.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            {prompts.filter(([value]) => !intelligenceOnly || intelligencePrompts.includes(value))
+              .map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
-        {availability.external_provider && <label className="field">Provider
-          <select value={useExternal ? "external" : "local"} disabled={busy} onChange={(event) => {
-            setUseExternal(event.target.value === "external");
-            setConsent(false);
-            setResult(undefined);
-            setError("");
-          }}>
-            {availability.local_enabled && <option value="local">{aiProviderLabels.ollama} · {availability.local_model}</option>}
-            <option value="external">{aiProviderLabels[availability.external_provider]} · {availability.external_model}</option>
-          </select>
+        <ModelPicker choices={models.choices} choice={choice} disabled={busy} onChange={(key) => {
+          models.setKey(key); setConsent(false); setResult(undefined); setError("");
+        }} />
+        {external && <label>
+          <input type="checkbox" checked={consent} disabled={busy} onChange={(event) => setConsent(event.target.checked)} />
+          {" "}{intelligence
+            ? `Send selected project details, tasks, milestones, and calculated metrics to ${aiProviderLabels[choice.provider]} for this request`
+            : `Send the selected project context to ${aiProviderLabels[choice.provider]} for this request`}
         </label>}
-        {!availability.external_provider && <p className="muted small">{aiProviderLabels.ollama} · {availability.local_model}</p>}
-        {externalProvider && <label>
-          <input type="checkbox" checked={consent} disabled={busy} onChange={(event) => setConsent(event.target.checked)} /> Send the selected project context to {aiProviderLabels[externalProvider]} for this request
-        </label>}
-        <button className="btn primary" disabled={!projectId || busy || Boolean(externalProvider && !consent)} type="submit">Ask Copilot</button>
+        <button className="btn primary" disabled={!projectId || busy || Boolean(external && !consent)} type="submit">Ask Copilot</button>
       </form>
       <section className="panel" aria-label="Copilot response" aria-busy={busy}>
         <h2>Response</h2>
-        {busy && <p role="status">{externalProvider ? `Generating an answer with ${aiProviderLabels[externalProvider]}…` : "Generating an answer with local Ollama…"}</p>}
+        {busy && <p role="status">{`Generating an answer with ${aiProviderLabels[choice.provider]}…`}</p>}
         {error && <p className="notice hq-error" role="alert">{error}</p>}
         {result ? <div>
-          <h3>Recorded facts</h3>
+          <h3>{intelligence ? "Calculated from project records" : "Recorded facts"}</h3>
           <ul>{result.facts.map((fact, index) => <li key={index}>{fact}</li>)}</ul>
-          <h3>AI response</h3>
+          <h3>{intelligence ? "AI-generated recommendations" : "AI response"}</h3>
           <div className="chatbubble" role="status">{result.answer}</div>
           <p className="muted small">Review AI suggestions before using them.</p>
           <details>
@@ -160,6 +152,7 @@ function CopilotPresets({ api, projects, request }: CopilotProps) {
             <p>{result.source.project} · {intent === "summary" ? "Project fields and task counts"
               : `${result.source.included_tasks.length} of ${result.source.total_tasks} tasks included`}</p>
             {result.source.included_tasks.length > 0 && <ul>{result.source.included_tasks.map((title, index) => <li key={index}>{title}</li>)}</ul>}
+            {result.source.included_milestones?.length ? <p>Milestones: {result.source.included_milestones.join(", ")}</p> : null}
           </details>
         </div> : !busy && !error && <p className="muted">Choose a project and a request to get started.</p>}
       </section>

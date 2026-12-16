@@ -6,7 +6,13 @@ Copilot supports free-form questions and four presets about a selected project. 
 
 Open **Copilot → Chat**, select a project, and enter a question. Select a previous conversation from the same project's history or start a new one to choose a provider. Conversations are private to the account that started them, including within shared workspaces. Later requests send up to three recent exchanges and selected fields from the current project, tasks, milestones, ideas, research, and decisions. Chat confirms each external send. When a provider is disabled, its saved conversations remain readable.
 
+Use **New conversation → AI model** to choose among available **Managed** models configured by the administrator, **BYOK** models using workspace keys, and **Ollama (local)**. The managed default is selected when available. A workspace owner can turn external AI off. Changing the model or question clears consent. Saved history shows the access mode and the reply's model when recorded.
+
+Search your conversations by title and message text within the selected project. You can rename or delete your own conversations, copy a reply, or generate an alternate to the last reply. Regeneration requires fresh external consent and keeps the original reply and its proposals. **Save response to project** lets an owner or editor explicitly save the full reply as AI-labeled Research. Deleting the conversation removes its private history and proposal drafts. Project records already saved or approved are kept.
+
 Each conversation can hold up to 50 successful exchanges. A provider error leaves the last saved exchange intact. Chat does not update project records. Deleting a project also removes its conversations. Open **Presets** to use the original summary, task suggestions, priorities, and blockers.
+
+Open a project's **Briefing** tab or choose **Project briefing** or **Analyze project risks** under Presets. These requests use calculated progress, dated health flags, and selected task and milestone fields from the authorized project. The response shows calculated facts separately from generated recommendations. External requests require consent. [Project intelligence verification](PROJECT_INTELLIGENCE.md)
 
 ## Review and approve record proposals
 
@@ -60,6 +66,23 @@ hq_identity -f docker-compose.external-ai.yml up -d --wait
 ```
 
 Start the sandbox database first. Include the local Ollama override in these commands if you also use Ollama. Use the owner settings to enable external AI for routine Copilot requests. Owners and editors must confirm each external send in Copilot. Viewers can continue to use configured local Ollama. Disabling external AI takes effect on the next request. Removing a key deletes Project HQ's saved copy. To invalidate the key itself, revoke it in the provider's developer console.
+
+## Managed AI setup
+
+Administrators can add a Managed catalog independently of workspace keys. The backend reads `PROJECT_HQ_MANAGED_AI_CATALOG` as a JSON array. Each entry has an `id`, a `provider` of `openai` or `gemini`, a provider `model` ID and a user-facing `label`. Use unique IDs and keep their provider and model stable. Set `PROJECT_HQ_MANAGED_AI_DEFAULT` to a catalog ID.
+
+Supply the administrator's key in an API-only secret file. Set `PROJECT_HQ_MANAGED_OPENAI_API_KEY_FILE` or `PROJECT_HQ_MANAGED_GEMINI_API_KEY_FILE` to the path as seen by the API. For Compose, use the external AI override and mount the secret file read-only into the API service through an operator-local override. The file itself should live outside the checkout. For an API started directly, the corresponding variables without `_FILE` are supported when injected by the operator's runtime. Existing workspace key storage and the older preview configuration use separate settings.
+
+With a configured catalog, workspaces without a saved AI policy can use managed AI after confirming each external request. An explicit workspace setting takes precedence. Owners can turn external AI off in **Settings → AI settings**. Managed models work without Ollama or a workspace key. [Laptop setup and acceptance steps](MANAGED_AI_ACCEPTANCE.md)
+
+Use a signed-in owner or editor session and the normal `X-Workspace-ID` header. Send the configured web Origin on write requests.
+
+1. Call `GET /api/copilot/chat/managed-models` to get eligible choices and the default. An invalid catalog or a missing provider key leaves the affected choices unavailable.
+2. Call `POST /api/copilot/chat/projects/{project_id}/threads` with `{"managed_model_id":"your-catalog-id"}`. The normal `{"provider":"ollama"}` and workspace-key chat requests continue to work.
+3. Send a question to `POST /api/copilot/chat/projects/{project_id}/threads/{thread_id}/turns` with `question`, `expected_turn` starting at zero, and `allow_external: true` after disclosure and confirmation. Replies include the model used. The thread stays readable when its model is no longer offered. Start a fresh thread to select a different model.
+4. List both managed and existing threads by passing `?include_managed=true` to the project threads endpoint. In Presets or Import, the browser sends the same catalog ID with that feature's request. To draft records from a managed chat reply, the API uses the thread's pinned model and requires separate confirmation to send the reply.
+
+Managed AI defaults to six requests per minute per account, 60 requests per minute across the API process, one concurrent request per account, and two concurrent requests across the process. Configure the limits with `PROJECT_HQ_MANAGED_AI_REQUESTS_PER_MINUTE`, `PROJECT_HQ_MANAGED_AI_TOTAL_REQUESTS_PER_MINUTE`, and `PROJECT_HQ_MANAGED_AI_MAX_CONCURRENT`. These apply across all managed modes, projects, and models. They reset on process restart. Existing external input, output token, and timeout limits apply, and managed replies over 32,000 UTF-8 bytes are rejected. Managed and BYOK have separate usage gates.
 
 ## Server environment preview from Sprint 5B
 

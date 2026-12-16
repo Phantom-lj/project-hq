@@ -2,6 +2,8 @@
 
 Project HQ is a portfolio project for placements and internships. This milestone should demonstrate a working AI product, backend authorization, safe credential handling, and measurable usage limits. The existing full launch checklist remains a backlog for a different scale of operation.
 
+The sections below record the original design. The final implementation defaults to Managed when configured and an explicit workspace policy allows external AI or no policy has been saved. It also implements regeneration as a separate reply that preserves the original and its approval history. See the [current user guide](COPILOT.md), [build evidence](BUILD_STATUS.md#priority-6--managed-ai-and-conversation-management), and [live acceptance steps](MANAGED_AI_ACCEPTANCE.md).
+
 ## Current Copilot
 
 | Capability | Current behavior | Proposed work |

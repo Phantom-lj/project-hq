@@ -9,6 +9,8 @@ export type Task = {
   priority: string;
   project_id: string;
   due_date?: string;
+  created_at?: string;
+  parent_task_id?: string | null;
   depends_on?: string;
 };
 

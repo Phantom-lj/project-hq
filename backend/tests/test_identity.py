@@ -4,10 +4,12 @@ import tempfile
 import time
 import unittest
 from datetime import timedelta
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
+from zipfile import ZipFile
 
 import httpx
 import jwt
@@ -19,11 +21,11 @@ from sqlalchemy import select
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
-from app import copilot, external_copilot, main
+from app import copilot, external_copilot, main, managed_ai
 from app.ai_provider import ProviderError
 from app.database import get_db, make_engine, migration_config
 from app.identity import FLOW_COOKIE, LOGOUT_EVENT, SESSION_COOKIE, identity_settings, token_hash
-from app.models import CopilotThread, CopilotTurn, IdentitySession, Project, Task, WorkspaceAIProvider, now_utc
+from app.models import CopilotProposal, CopilotThread, CopilotTurn, IdentitySession, Project, Task, WorkspaceAIProvider, now_utc
 
 API = "http://localhost:8082"
 WEB = "http://localhost:3080"
@@ -454,6 +456,182 @@ class IdentityTest(unittest.TestCase):
                 "enabled": True, "local_model": "local-fixture",
             })
 
+    def test_managed_chat_requires_workspace_access_consent_and_catalog_selection(self):
+        owner = self.client
+        peer = self.enterContext(TestClient(main.app, base_url=API, follow_redirects=False))
+        self.callback(self.start_flow(owner), sub="managed-owner")
+        self.callback(self.start_flow(peer), client=peer, sub="managed-peer", email="managed-peer@example.test")
+        peer_id = peer.get("/api/auth/session").json()["identity"]["account_id"]
+        origin = {"Origin": WEB}
+
+        def workspace(name):
+            wid = owner.post("/api/workspaces", headers=origin, json={"name": name}).json()["id"]
+            headers = {**origin, "X-Workspace-ID": wid}
+            project = owner.post("/api/projects", headers=headers, json={"name": name}).json()["id"]
+            return wid, headers, f"/api/copilot/chat/projects/{project}/threads"
+
+        alpha, headers, root = workspace("Managed library")
+        beta, other_headers, other_root = workspace("Private workshop")
+        members = f"/api/workspaces/{alpha}/members"
+        self.assertEqual(owner.post(members, headers=origin, json={"account_id": peer_id, "role": "viewer"}).status_code, 201)
+        settings = {"default_provider": "ollama", "external_enabled": True}
+        catalog = "/api/copilot/chat/managed-models"
+        entries = [
+            {"id": "fast", "provider": "openai", "model": "fixture-openai", "label": "Fast"},
+            {"id": "review", "provider": "gemini", "model": "fixture-gemini", "label": "Review"},
+        ]
+        credentials = Path(self.enterContext(tempfile.TemporaryDirectory())) / "openai"
+        credentials.write_text("fixture-openai-secret\n", encoding="ascii")
+        adapter = Mock()
+        adapter.generate.side_effect = ["Library answer", ProviderError("quota"), "Gemini answer"]
+        with (
+            patch.dict(os.environ, {
+                "PROJECT_HQ_MANAGED_AI_CATALOG": json.dumps(entries),
+                "PROJECT_HQ_MANAGED_AI_DEFAULT": "review",
+                "PROJECT_HQ_MANAGED_OPENAI_API_KEY_FILE": str(credentials),
+                "PROJECT_HQ_MANAGED_GEMINI_API_KEY_FILE": "",
+                "PROJECT_HQ_MANAGED_GEMINI_API_KEY": "fixture-gemini-secret",
+                "PROJECT_HQ_MANAGED_AI_REQUESTS_PER_MINUTE": "3",
+                "PROJECT_HQ_COPILOT_MODEL": "local-fixture",
+            }),
+            patch.dict(external_copilot.PROVIDERS, {"openai": Mock(return_value=adapter), "gemini": Mock(return_value=adapter)}),
+            patch.object(managed_ai, "USAGE", managed_ai.ManagedUsage()),
+        ):
+            requested = {"managed_model_id": "fast"}
+            self.assertEqual(owner.get(catalog, headers=headers).json()["default_model_id"], "review")
+            self.assertEqual(owner.put(f"/api/workspaces/{alpha}/ai", headers=origin,
+                                       json={**settings, "external_enabled": False}).status_code, 200)
+            self.assertEqual(owner.get(catalog, headers=headers).json()["items"], [])
+            self.assertEqual(owner.post(root, headers=headers, json=requested).status_code, 403)
+            for wid in (alpha, beta):
+                self.assertEqual(owner.put(f"/api/workspaces/{wid}/ai", headers=origin, json=settings).status_code, 200)
+            response = owner.get(catalog, headers=headers)
+            self.assertEqual(response.json(), {"default_model_id": "review",
+                                               "items": [{**entry, "mode": "managed"} for entry in entries]})
+            self.assertNotIn("secret", response.text)
+            with patch.dict(os.environ, {"PROJECT_HQ_MANAGED_AI_CATALOG": "[malformed"}):
+                self.assertEqual(owner.get(catalog, headers=headers).json()["items"], [])
+            with patch.dict(os.environ, {"PROJECT_HQ_MANAGED_OPENAI_API_KEY_FILE": str(credentials) + ".missing"}):
+                self.assertEqual([row["id"] for row in owner.get(catalog, headers=headers).json()["items"]], ["review"])
+            self.assertEqual(peer.get(catalog, headers=headers).json()["items"], [])
+            self.assertEqual(peer.get(catalog, headers=other_headers).status_code, 404)
+            self.assertEqual(peer.post(root, headers=headers, json=requested).status_code, 403)
+            self.assertEqual(peer.post(root, headers=headers, json={"provider": "ollama"}).status_code, 201)
+            self.assertEqual(owner.post(root, headers=headers, json={"managed_model_id": "unknown"}).status_code, 403)
+            self.assertEqual(owner.post(root, headers=headers, json={**requested, "provider": "openai"}).status_code, 422)
+            created = owner.post(root, headers=headers, json=requested)
+            self.assertEqual(created.status_code, 201)
+            thread = f"{root}/{created.json()['id']}"
+            self.assertEqual(created.json()["mode"], "managed")
+            self.assertEqual(owner.get(root, headers=headers).json()["items"], [])
+            self.assertEqual(owner.get(root + "?include_managed=true", headers=headers).json()["items"][0]["id"], created.json()["id"])
+            self.assertEqual(peer.get(thread, headers=headers).status_code, 404)
+            self.assertEqual(owner.get(thread, headers=other_headers).status_code, 404)
+            question = {"question": "Summarize the project", "expected_turn": 0}
+            self.assertEqual(owner.post(thread + "/turns", headers=headers, json=question).status_code, 422)
+            adapter.generate.assert_not_called()
+            question["allow_external"] = True
+            result = owner.post(thread + "/turns", headers=headers, json=question)
+            self.assertEqual(result.status_code, 201, result.text)
+            self.assertEqual(result.json()["model"], "fixture-openai")
+            self.assertIn("Managed library", adapter.generate.call_args.args[0].messages[-1].content)
+            self.assertNotIn("Private workshop", adapter.generate.call_args.args[0].messages[-1].content)
+            external_copilot.PROVIDERS["openai"].assert_called_once_with("fixture-openai-secret", 30)
+            self.assertEqual(owner.post(thread + "/turns/1/proposal", headers=headers, json={}).status_code, 422)
+            alternate = owner.post(other_root, headers=other_headers, json={"managed_model_id": "review"}).json()["id"]
+            alternate_turns = f"{other_root}/{alternate}/turns"
+            quota = owner.post(alternate_turns, headers=other_headers, json=question)
+            self.assertEqual(quota.status_code, 429)
+            self.assertIn("quota", quota.text)
+            self.assertNotIn("secret", quota.text)
+            result = owner.post(alternate_turns, headers=other_headers, json=question)
+            self.assertEqual(result.status_code, 201, result.text)
+            self.assertEqual(result.json()["model"], "fixture-gemini")
+            followup = {**question, "expected_turn": 1}
+            limited = owner.post(thread + "/turns", headers=headers, json=followup)
+            self.assertIn("Your managed AI request limit", limited.text)
+            self.assertEqual(limited.status_code, 429)
+            with patch.dict(os.environ, {"PROJECT_HQ_MANAGED_AI_CATALOG": json.dumps([{**entries[0], "model": "replacement"}])}):
+                self.assertEqual(owner.post(thread + "/turns", headers=headers, json=followup).status_code, 409)
+
+            adapter.generate.side_effect = lambda generation: (
+                json.dumps({"items": [{"kind": "task", "title": "Organize seed packets", "details": "Label by season."}]})
+                if generation.json_object else "Revised library answer"
+            )
+            project = root.split("/")[-2]
+            preset = {"project_id": project, "managed_model_id": "fast", "allow_external": True}
+            with patch.dict(os.environ, {"PROJECT_HQ_MANAGED_AI_REQUESTS_PER_MINUTE": "20"}):
+                self.assertEqual(owner.post("/api/copilot/ask", headers=headers,
+                                           json={**preset, "intent": "summary", "allow_external": False}).status_code, 422)
+                for intent in ("summary", "suggestions", "priorities", "blockers"):
+                    reply = owner.post("/api/copilot/ask", headers=headers, json={**preset, "intent": intent})
+                    self.assertEqual(reply.json()["answer"], "Revised library answer")
+                    self.assertEqual(adapter.generate.call_args.args[0].model, "fixture-openai")
+                self.assertEqual(peer.post("/api/copilot/ask", headers=headers,
+                                           json={**preset, "intent": "summary"}).status_code, 403)
+
+                regen = {"regenerate": True, "expected_turn": 1, "allow_external": True}
+                self.assertEqual(owner.post(thread + "/turns", headers=headers,
+                                            json={**regen, "allow_external": False}).status_code, 422)
+                result = owner.post(thread + "/turns", headers=headers, json=regen)
+                self.assertEqual(result.status_code, 201, result.text)
+                self.assertEqual(result.json()["regenerated_from"], 1)
+                self.assertNotIn("Library answer", str(adapter.generate.call_args.args[0].messages))
+                self.assertEqual(owner.post(thread + "/turns", headers=headers, json=regen).status_code, 409)
+
+                title = {"title": "Seasonal plan"}
+                self.assertEqual(peer.patch(thread, headers=headers, json=title).status_code, 404)
+                self.assertEqual(owner.patch(thread, headers=headers, json=title).json()["title"], "Seasonal plan")
+                for query in ("seasonal", "revised library"):
+                    params = {"q": query, "include_managed": "true"}
+                    self.assertEqual(len(owner.get(root, headers=headers, params=params).json()["items"]), 1)
+                    self.assertEqual(peer.get(root, headers=headers, params=params).json()["items"], [])
+
+                proposal = thread + "/turns/1/proposal"
+                self.assertEqual(owner.post(proposal, headers=headers, json={"allow_external": True}).status_code, 200)
+                self.assertEqual(owner.get("/api/tasks", headers=headers).json()["items"], [])
+                self.assertEqual(owner.delete(proposal, headers=headers).json()["status"], "discarded")
+                self.assertEqual(owner.get(thread, headers=headers).json()["turns"][0]["proposal"]["status"], "discarded")
+                imports = f"/api/copilot/projects/{project}/imports"
+                imported = owner.post(imports, headers=headers, json={
+                    "title": "Seed notes", "format": "markdown", "content": "# Plan\n- Organize seed packets.",
+                }).json()["id"]
+                uri = f"{imports}/{imported}/proposal"
+                self.assertEqual(owner.post(uri, headers=headers, json=requested).status_code, 422)
+                result = owner.post(uri, headers=headers, json={**requested, "allow_external": True})
+                self.assertEqual(result.status_code, 200, result.text)
+                saved_import = owner.get(f"{imports}/{imported}", headers=headers).json()
+                self.assertEqual(saved_import["managed_model_id"], "fast")
+                self.assertEqual(saved_import["model"], "fixture-openai")
+                approval = {"confirmed": True, "destination_project_id": project, "items": [
+                    {"index": 0, "title": "Label spring seed packets", "details": "Use green labels."},
+                ]}
+                self.assertEqual(peer.post(uri + "/approve", headers=headers, json=approval).status_code, 403)
+                self.assertEqual(owner.post(uri + "/approve", headers=headers,
+                                            json={**approval, "confirmed": False}).status_code, 422)
+                result = owner.post(uri + "/approve", headers=headers, json=approval)
+                self.assertEqual(result.status_code, 200, result.text)
+                self.assertEqual(owner.post(uri + "/approve", headers=headers, json=approval).json(), result.json())
+                self.assertEqual(len(owner.get("/api/tasks", headers=headers).json()["items"]), 1)
+
+                save = thread + "/turns/2/save"
+                self.assertEqual(owner.post(save, headers=headers, json={"title": "Library advice", "confirmed": False}).status_code, 422)
+                saved = owner.post(save, headers=headers, json={"title": "Library advice", "confirmed": True}).json()["id"]
+                self.assertEqual(owner.post(save, headers=headers, json={"title": "Library advice", "confirmed": True}).json()["id"], saved)
+                self.assertEqual(peer.delete(thread, headers=headers).status_code, 404)
+                self.assertEqual(owner.delete(thread, headers=headers).status_code, 204)
+                self.assertEqual(owner.get(thread, headers=headers).status_code, 404)
+                thread_id = created.json()["id"]
+                with Session(self.engine) as db:
+                    self.assertIsNone(db.get(CopilotTurn, (thread_id, 1)))
+                    self.assertIsNone(db.get(CopilotProposal, (thread_id, 1)))
+                research = owner.get("/api/research", headers=headers).json()["items"]
+                self.assertTrue(any(item["id"] == saved and item["summary"] == "Revised library answer" for item in research))
+
+            self.assertEqual(owner.put(f"/api/workspaces/{alpha}/ai", headers=origin,
+                                       json={**settings, "external_enabled": False}).status_code, 200)
+            self.assertEqual(owner.post(root, headers=headers, json=requested).status_code, 403)
+
     def test_chat_keeps_history_private_by_project_workspace_account_and_provider(self):
         owner = self.client
         viewer = self.enterContext(TestClient(main.app, base_url=API, follow_redirects=False))
@@ -824,6 +1002,436 @@ class IdentityTest(unittest.TestCase):
                 (sent,) = adapter.generate.call_args.args
                 self.assertEqual(sent.model, "fixture-gemini")
                 self.assertEqual(sent.messages[1].content, plain)
+
+    def test_knowledge_hub_scopes_bookmarks_links_attachments_and_exports(self):
+        owner = self.client
+        reader = self.enterContext(TestClient(main.app, base_url=API, follow_redirects=False))
+        self.callback(self.start_flow(owner), sub="knowledge-owner")
+        self.callback(self.start_flow(reader), client=reader, sub="knowledge-reader", email="knowledge-reader@example.test")
+        reader_id = reader.get("/api/auth/session").json()["identity"]["account_id"]
+        origin = {"Origin": WEB}
+        wid = owner.post("/api/workspaces", headers=origin, json={"name": "Records lab"}).json()["id"]
+        foreign = reader.post("/api/workspaces", headers=origin, json={"name": "Separate lab"}).json()["id"]
+        headers = {**origin, "X-Workspace-ID": wid}
+        foreign_headers = {**origin, "X-Workspace-ID": foreign}
+        self.assertEqual(owner.post(f"/api/workspaces/{wid}/members", headers=origin,
+                                    json={"account_id": reader_id, "role": "viewer"}).status_code, 201)
+        project = owner.post("/api/projects", headers=headers, json={"name": "Shared project"}).json()["id"]
+        source = "# Source material\n\n<script>untrusted()</script>\n"
+        research = owner.post("/api/research", headers=headers, json={
+            "title": "Measurements", "summary": source, "tags": "calibration", "project_id": project,
+        }).json()["id"]
+        decision = owner.post("/api/decisions", headers=headers, json={
+            "title": "Pick a plot", "context": "East bed is exposed", "tags": "sampling",
+        }).json()["id"]
+        task = owner.post("/api/tasks", headers=headers, json={"title": "Inspect plots", "project_id": project}).json()["id"]
+        private = reader.post("/api/ideas", headers=foreign_headers, json={
+            "title": "Foreign-only idea", "category": "calibration", "tags": "sampling",
+        }).json()["id"]
+        root = f"/api/knowledge/research/{research}"
+        decision_path = f"/api/knowledge/decisions/{decision}"
+        task_path = f"/api/knowledge/tasks/{task}"
+
+        for query, item in (("calibration", research), ("exposed", decision), ("sampling", decision)):
+            response = owner.get("/api/search", headers=headers, params={"q": query})
+            self.assertEqual([row["id"] for row in response.json()["items"]], [item])
+        self.assertEqual(owner.get("/api/search", headers=headers, params={"q": "%"}).json()["items"], [])
+        self.assertEqual(reader.get(root + "/details", headers=foreign_headers).status_code, 404)
+        self.assertEqual(reader.put(root + "/bookmark", headers=headers, json={"bookmarked": True}).status_code, 200)
+        self.assertEqual(owner.get("/api/knowledge/bookmarks", headers=headers).json()["items"], [])
+        self.assertEqual(reader.get("/api/knowledge/bookmarks", headers=headers).json()["items"], [{"kind": "research", "id": research}])
+        self.assertEqual(reader.get("/api/knowledge/bookmarks", headers=foreign_headers).json()["items"], [])
+
+        link_data = {"kind": "decisions", "id": decision}
+        self.assertEqual(reader.post(root + "/links", headers=headers, json=link_data).status_code, 403)
+        self.assertEqual(owner.post(root + "/links", headers=headers, json={"kind": "ideas", "id": private}).status_code, 404)
+        linked = owner.post(root + "/links", headers=headers, json=link_data)
+        self.assertEqual(linked.status_code, 200, linked.text)
+        reverse = owner.post(decision_path + "/links", headers=headers, json={"kind": "research", "id": research})
+        self.assertEqual(reverse.json()["link_id"], linked.json()["link_id"])
+        self.assertEqual(owner.post(root + "/links", headers=headers, json={"kind": "tasks", "id": task}).status_code, 200)
+        self.assertEqual(reader.get(task_path + "/details", headers=headers).json()["links"][0]["id"], research)
+        self.assertEqual(reader.delete(root + "/links/" + linked.json()["link_id"], headers=headers).status_code, 403)
+
+        upload = root + "/attachments"
+        self.assertEqual(reader.post(upload, headers=headers, params={"filename": "sample.txt"}, content=b"abc").status_code, 403)
+        self.assertEqual(owner.post(upload, headers=headers, params={"filename": "../sample.txt"}, content=b"x").status_code, 422)
+        self.assertEqual(owner.post(upload, headers=headers, params={"filename": "fake.png"}, content=b"not PNG").status_code, 415)
+        self.assertEqual(owner.post(upload, headers=headers, params={"filename": "fake.html"}, content=b"<html/>").status_code, 415)
+        self.assertEqual(owner.post(upload, headers=headers, params={"filename": "big.txt"},
+                                    content=b"x" * (5 * 1024 * 1024 + 1)).status_code, 413)
+        saved = owner.post(upload, headers=headers, params={"filename": "samples.md"}, content=source.encode())
+        self.assertEqual(saved.status_code, 201, saved.text)
+        attachment = saved.json()
+        path = upload + "/" + attachment["id"]
+        self.assertEqual(reader.get(path, headers=foreign_headers).status_code, 404)
+        self.assertEqual(reader.get(f"{decision_path}/attachments/{attachment['id']}", headers=headers).status_code, 404)
+        response = reader.get(path, headers=headers)
+        self.assertEqual(response.content, source.encode())
+        self.assertTrue(response.headers["content-disposition"].startswith("attachment;"))
+        self.assertEqual(response.headers["x-content-type-options"], "nosniff")
+        self.assertEqual(reader.delete(path, headers=headers).status_code, 403)
+        self.assertIn(source, reader.get(root + "/markdown", headers=headers).text)
+
+        self.assertEqual(reader.get("/api/knowledge/export", headers=headers).status_code, 403)
+        exported = owner.get("/api/knowledge/export", headers=headers)
+        self.assertEqual(exported.status_code, 200, exported.text if exported.status_code != 200 else "")
+        with ZipFile(BytesIO(exported.content)) as archive:
+            manifest = json.loads(archive.read("workspace.json"))
+            self.assertEqual(manifest["ideas"], [])
+            self.assertEqual(len(manifest["related_records"]), 2)
+            self.assertEqual(manifest["research"][0]["summary"], source)
+            self.assertEqual(archive.read(manifest["attachments"][0]["path"]), source.encode())
+            self.assertNotIn("bookmarks", manifest)
+            self.assertNotIn("sessions", manifest)
+            self.assertNotIn("assignee_account_id", manifest["tasks"][0])
+        self.assertEqual(owner.delete(f"/api/research/{research}", headers=headers).status_code, 200)
+        self.assertEqual(reader.get(path, headers=headers).status_code, 404)
+        self.assertEqual(reader.get(task_path + "/details", headers=headers).json()["links"], [])
+        self.assertEqual(reader.get("/api/knowledge/bookmarks", headers=headers).json()["items"], [])
+
+    def test_project_intelligence_tracks_live_records_and_isolates_briefings(self):
+        owner = self.client
+        viewer = self.enterContext(TestClient(main.app, base_url=API, follow_redirects=False))
+        self.callback(self.start_flow(owner), sub="intelligence-owner")
+        self.callback(self.start_flow(viewer), client=viewer, sub="intelligence-viewer", email="viewer-intel@example.test")
+        viewer_id = viewer.get("/api/auth/session").json()["identity"]["account_id"]
+        origin = {"Origin": WEB}
+        wid = owner.post("/api/workspaces", headers=origin, json={"name": "Intelligence workshop"}).json()["id"]
+        foreign = viewer.post("/api/workspaces", headers=origin, json={"name": "Private workshop"}).json()["id"]
+        headers = {**origin, "X-Workspace-ID": wid}
+        foreign_headers = {**origin, "X-Workspace-ID": foreign}
+        self.assertEqual(owner.post(f"/api/workspaces/{wid}/members", headers=origin,
+                                   json={"account_id": viewer_id, "role": "viewer"}).status_code, 201)
+        project = owner.post("/api/projects", headers=headers, json={
+            "name": "Seed exchange", "target_date": "2026-12-20", "progress": 83,
+        }).json()["id"]
+        neighbor = owner.post("/api/projects", headers=headers, json={"name": "Neighbor plan"}).json()["id"]
+        hidden = viewer.post("/api/projects", headers=foreign_headers, json={"name": "Foreign project"}).json()["id"]
+        route = f"/api/projects/{project}/workspace"
+        params = {"as_of": "2026-12-14"}
+
+        def snapshot():
+            result = viewer.get(route, headers=headers, params=params)
+            self.assertEqual(result.status_code, 200, result.text)
+            return result.json()
+
+        self.assertIsNone(snapshot()["metrics"]["completion"]["percent"])
+        self.assertEqual(snapshot()["metrics"]["health"]["label"], "No work recorded")
+        self.assertEqual(viewer.get(route, headers=foreign_headers, params=params).status_code, 404)
+        self.assertEqual(owner.get(route, headers=headers, params={"as_of": "2026-02-29"}).status_code, 422)
+        done = owner.post("/api/tasks", headers=headers, json={
+            "project_id": project, "title": "Prepare labels", "status": "Done", "due_date": "2026-12-13",
+        }).json()["id"]
+        blocked = owner.post("/api/tasks", headers=headers, json={
+            "project_id": project, "title": "Secure storage", "status": "Blocked", "due_date": "2026-12-12",
+        }).json()["id"]
+        child = owner.post("/api/tasks", headers=headers, json={
+            "project_id": project, "title": "Count boxes", "parent_task_id": blocked, "status": "Done",
+        }).json()["id"]
+        delayed = owner.post("/api/milestones", headers=headers, json={
+            "project_id": project, "title": "Inventory review", "status": "At Risk", "due_date": "2026-12-13",
+        }).json()["id"]
+        owner.post("/api/milestones", headers=headers, json={
+            "project_id": project, "title": "Open exchange", "status": "Done", "due_date": "2026-12-14",
+        })
+        owner.post("/api/tasks", headers=headers, json={"title": "Neighbor-only task", "project_id": neighbor})
+        viewer.post("/api/tasks", headers=foreign_headers, json={"title": "Foreign-only task", "project_id": hidden})
+        details = snapshot()
+        self.assertEqual(details["project"]["progress"], 83)
+        self.assertEqual(details["metrics"]["completion"], {"total": 2, "done": 1, "percent": 50})
+        self.assertEqual(details["metrics"]["tasks"], {"total": 3, "open": 1, "overdue": 1, "blocked": 1})
+        self.assertEqual(details["metrics"]["milestones"], {"total": 2, "done": 1, "overdue": 1, "at_risk": 1})
+        self.assertEqual(details["metrics"]["health"]["label"], "Needs attention")
+        self.assertTrue(any("Secure storage" in reason for reason in details["metrics"]["health"]["reasons"]))
+        dates = [entry["date"] for entry in details["schedule"]]
+        self.assertEqual(dates, ["2026-12-12", "2026-12-13", "2026-12-13", "2026-12-14", "2026-12-20", None])
+        self.assertEqual(details["schedule"][-1]["id"], child)
+        self.assertNotIn("Neighbor-only", json.dumps(details))
+        self.assertNotIn("Foreign-only", json.dumps(details))
+        projects = owner.get("/api/projects", headers=headers).json()["items"]
+        self.assertEqual(next(row for row in projects if row["id"] == project)["completion_percent"], 50)
+
+        adapter = Mock()
+        adapter.generate.return_value = "Suggested next step: confirm who can open the storage room."
+        catalog = [{"id":"brief", "provider":"openai", "model":"fixture-model", "label":"Test model"}]
+        ai_payload = {"project_id": project, "as_of": params["as_of"], "managed_model_id": "brief"}
+        endpoint = "/api/copilot/ask"
+        with (
+            patch.dict(os.environ, {"PROJECT_HQ_MANAGED_AI_CATALOG": json.dumps(catalog),
+                                    "PROJECT_HQ_MANAGED_OPENAI_API_KEY_FILE": "",
+                                    "PROJECT_HQ_MANAGED_OPENAI_API_KEY": "briefing-fixture-secret"}),
+            patch.object(managed_ai, "USAGE", managed_ai.ManagedUsage()),
+            patch.dict(external_copilot.PROVIDERS, {"openai": Mock(return_value=adapter)}),
+        ):
+            for intent in ("briefing", "risk"):
+                payload = {**ai_payload, "intent": intent}
+                self.assertEqual(owner.post(endpoint, headers=headers, json=payload).status_code, 422)
+                payload["allow_external"] = True
+                self.assertEqual(viewer.post(endpoint, headers=headers, json=payload).status_code, 403)
+                self.assertEqual(owner.post(endpoint, headers=headers,
+                                            json={**payload, "project_id": hidden}).status_code, 404)
+                reply = owner.post(endpoint, headers=headers, json=payload)
+                self.assertEqual(reply.status_code, 200, reply.text)
+                self.assertIn("50% complete (1 of 2 top-level tasks)", reply.json()["facts"])
+                self.assertIn("Suggested next step", reply.json()["answer"])
+                self.assertIn("Inventory review", reply.json()["source"]["included_milestones"])
+                prompt = adapter.generate.call_args.args[0].messages[-1].content
+                self.assertIn("calculated_metrics", prompt)
+                self.assertNotIn("Neighbor-only task", prompt)
+                self.assertNotIn("Foreign-only task", prompt)
+                self.assertNotIn("briefing-fixture-secret", reply.text)
+                intelligence_json = json.loads(prompt.split("\nProject data:\n", 1)[1])
+                self.assertNotIn("completion_percent", intelligence_json["project"])
+                self.assertEqual(intelligence_json["calculated_metrics"]["top_level_task_completion"]["percent"], 50)
+                self.assertEqual(intelligence_json["calculated_metrics"]["all_tasks_including_subtasks"]["done"], 2)
+                self.assertEqual(intelligence_json["milestones"][0]["deadline_state"], "overdue")
+                self.assertEqual(intelligence_json["project"]["target_deadline_state"], "upcoming")
+                if intent == "risk":
+                    self.assertNotIn("Open exchange", reply.json()["source"]["included_milestones"])
+                    self.assertNotIn("Prepare labels", reply.json()["source"]["included_tasks"])
+            adapter.generate.side_effect = ProviderError("quota")
+            result = owner.post(endpoint, headers=headers, json={**ai_payload, "intent": "risk", "allow_external": True})
+            self.assertEqual(result.status_code, 429)
+            self.assertEqual(snapshot(), details)
+
+        self.assertEqual(viewer.patch(f"/api/tasks/{blocked}", headers=headers, json={"status":"Done"}).status_code, 403)
+        self.assertEqual(owner.patch(f"/api/tasks/{blocked}", headers=headers, json={"status":"Done"}).status_code, 200)
+        self.assertEqual(snapshot()["metrics"]["completion"]["percent"], 100)
+        self.assertEqual(owner.patch(f"/api/milestones/{delayed}", headers=headers, json={"status":"Done"}).status_code, 200)
+        self.assertEqual(snapshot()["metrics"]["health"]["label"], "On track")
+        self.assertEqual(owner.patch(f"/api/tasks/{done}", headers=headers, json={"status":"Todo"}).status_code, 200)
+        self.assertEqual(snapshot()["metrics"]["completion"]["percent"], 50)
+        self.assertEqual(owner.delete(f"/api/tasks/{done}", headers=headers).status_code, 200)
+        latest = snapshot()
+        self.assertEqual(latest["metrics"]["completion"]["percent"], 100)
+        self.assertTrue(any(event["summary"] == "Deleted task: Prepare labels" for event in latest["recent_activity"]))
+        self.assertNotIn("Neighbor-only task", json.dumps(latest["recent_activity"]))
+
+    def test_personal_tasks_subtasks_and_checklist_enforce_scope_and_persist(self):
+        owner = self.client
+        peer = self.enterContext(TestClient(main.app, base_url=API, follow_redirects=False))
+        self.callback(self.start_flow(owner), sub="productivity-owner")
+        self.callback(self.start_flow(peer), client=peer, sub="productivity-peer", email="productivity-peer@example.test")
+        peer_id = peer.get("/api/auth/session").json()["identity"]["account_id"]
+        origin = {"Origin": WEB}
+        wid = owner.post("/api/workspaces", headers=origin, json={"name": "Task workshop"}).json()["id"]
+        foreign = peer.post("/api/workspaces", headers=origin, json={"name": "Private workshop"}).json()["id"]
+        headers = {**origin, "X-Workspace-ID": wid}
+        foreign_headers = {**origin, "X-Workspace-ID": foreign}
+        members = f"/api/workspaces/{wid}/members"
+        self.assertEqual(owner.post(members, headers=origin, json={"account_id": peer_id, "role": "editor"}).status_code, 201)
+        project = owner.post("/api/projects", headers=headers, json={"name": "Build radio"}).json()["id"]
+        other = owner.post("/api/projects", headers=headers, json={"name": "Test radio"}).json()["id"]
+        foreign_project = peer.post("/api/projects", headers=foreign_headers, json={"name": "Private project"}).json()["id"]
+        payload = {"title": "Build enclosure", "project_id": project, "due_date": "2028-02-29", "priority": "P1"}
+        self.assertEqual(owner.post("/api/tasks", headers=headers, json={**payload, "due_date": "2026-02-29"}).status_code, 422)
+        task = owner.post("/api/tasks", headers=headers, json={**payload, "assignee": "Existing label"}).json()
+        root = f"/api/tasks/{task['id']}"
+        self.assertEqual(owner.get("/api/tasks?mine=true", headers=headers).json()["items"], [])
+        self.assertEqual(owner.put(f"{root}/my-assignment", headers=headers, json={"assigned": True}).status_code, 200)
+        self.assertEqual(peer.put(f"{root}/my-assignment", headers=headers, json={"assigned": True}).status_code, 409)
+        self.assertEqual(peer.put(f"{root}/my-assignment", headers=headers, json={"assigned": False}).status_code, 409)
+        self.assertEqual(peer.get(f"{root}/details", headers=foreign_headers).status_code, 404)
+        self.assertEqual(owner.post("/api/tasks", headers=headers, json={**payload, "assignee_account_id": peer_id}).status_code, 422)
+        child_payload = {"title": "Cut front panel", "project_id": project, "parent_task_id": task["id"], "assign_to_me": True}
+        self.assertEqual(owner.post("/api/tasks", headers=headers,
+                                   json={**child_payload, "project_id": other}).status_code, 422)
+        self.assertEqual(peer.post("/api/tasks", headers=foreign_headers,
+                                  json={**child_payload, "project_id": foreign_project}).status_code, 404)
+        result = owner.post("/api/tasks", headers=headers, json=child_payload)
+        self.assertEqual(result.status_code, 200, result.text)
+        child = result.json()["id"]
+        self.assertEqual(owner.post("/api/tasks", headers=headers,
+                                   json={**child_payload, "parent_task_id": child}).status_code, 422)
+        for entity in (task["id"], child):
+            self.assertEqual(owner.patch(f"/api/tasks/{entity}", headers=headers, json={"project_id": other}).status_code, 409)
+
+        other_task = owner.post("/api/tasks", headers=headers, json={
+            "title": "Check signal", "project_id": other, "assign_to_me": True,
+        }).json()["id"]
+        peer_task = peer.post("/api/tasks", headers=headers, json={
+            "title": "Write notes", "project_id": other, "assign_to_me": True,
+        }).json()["id"]
+        personal = owner.get("/api/tasks?mine=true", headers=headers).json()["items"]
+        self.assertEqual({entry["id"] for entry in personal}, {task["id"], child, other_task})
+        self.assertEqual(next(entry["assignee"] for entry in personal if entry["id"] == task["id"]), "Existing label")
+        self.assertEqual([item["id"] for item in peer.get("/api/tasks?mine=true", headers=headers).json()["items"]], [peer_task])
+        self.assertEqual(peer.get("/api/tasks?mine=true", headers=foreign_headers).json()["items"], [])
+
+        created = owner.post(f"{root}/checklist", headers=headers, json={"title": "Measure the panel"})
+        self.assertEqual(created.status_code, 201, created.text)
+        item = created.json()["id"]
+        self.assertEqual(owner.patch(f"/api/tasks/{other_task}/checklist/{item}",
+                                     headers=headers, json={"completed": True}).status_code, 404)
+        self.assertEqual(peer.patch(f"{root}/checklist/{item}",
+                                    headers=foreign_headers, json={"completed": True}).status_code, 404)
+        self.assertEqual(owner.patch(f"{members}/{peer_id}", headers=origin, json={"role": "viewer"}).status_code, 200)
+        self.assertEqual(peer.get(f"{root}/details", headers=headers).json()["checklist"][0]["completed"], False)
+        self.assertEqual(peer.patch(f"{root}/checklist/{item}", headers=headers, json={"completed": True}).status_code, 403)
+        self.assertEqual(peer.post("/api/tasks", headers=headers, json=child_payload).status_code, 403)
+        self.assertEqual(owner.patch(f"{root}/checklist/{item}", headers=headers, json={"completed": True}).status_code, 200)
+        details = owner.get(f"{root}/details", headers=headers).json()
+        self.assertTrue(details["checklist"][0]["completed"])
+        self.assertEqual(details["subtasks"][0]["id"], child)
+        self.assertEqual(owner.delete(root, headers=headers).status_code, 200)
+        self.assertIsNone(owner.get(f"/api/tasks/{child}/details", headers=headers).json()["parent"])
+        from app.models import TaskChecklistItem
+        with Session(self.engine) as db:
+            self.assertIsNone(db.get(TaskChecklistItem, item))
+
+        self.assertEqual(owner.delete(f"{members}/{peer_id}", headers=origin).status_code, 204)
+        self.assertEqual(peer.get("/api/tasks?mine=true", headers=headers).status_code, 404)
+        self.assertEqual(owner.put(f"/api/tasks/{peer_task}/my-assignment", headers=headers, json={"assigned": True}).status_code, 200)
+
+    def test_portfolio_plans_require_review_and_demo_workspaces_are_opt_in_and_private(self):
+        owner = self.client
+        other = self.enterContext(TestClient(main.app, base_url=API, follow_redirects=False))
+        self.callback(self.start_flow(owner), sub="portfolio-owner")
+        self.callback(self.start_flow(other), client=other, sub="portfolio-other", email="portfolio-other@example.test")
+        other_id = other.get("/api/auth/session").json()["identity"]["account_id"]
+        origin = {"Origin": WEB}
+        routes = "/api/project-plans/drafts"
+        wid = owner.post("/api/workspaces", headers=origin, json={"name": "Portfolio test"}).json()["id"]
+        headers = {**origin, "X-Workspace-ID": wid}
+
+        def projects(client=owner, scope=headers):
+            response = client.get("/api/projects", headers=scope)
+            self.assertEqual(response.status_code, 200, response.text)
+            return response.json()["items"]
+
+        self.assertEqual(projects(), [])
+        self.assertFalse(owner.get("/api/workspaces").json()["items"][0].get("is_demo"))
+        self.assertEqual(other.get("/api/workspaces").json()["items"], [])
+        self.assertEqual(other.post(routes, headers=headers, json={"template_id": "release"}).status_code, 404)
+        membership = f"/api/workspaces/{wid}/members"
+        self.assertEqual(owner.post(membership, headers=origin, json={"account_id": other_id, "role": "viewer"}).status_code, 201)
+        draft = owner.post(routes, headers=headers, json={"template_id": "release"})
+        self.assertEqual(draft.status_code, 201, draft.text)
+        draft = draft.json()
+        draft_path = f'{routes}/{draft["id"]}'
+        approve = draft_path + "/confirm"
+        payload = {
+            "confirmed": False, "project": {"title": "Pilot release", "details": "Edited goal"},
+            "items": [{"index": 0, "title": "Custom smoke tests", "details": "Test mobile flows."}],
+        }
+        self.assertEqual(owner.post(approve, headers=headers, json=payload).status_code, 422)
+        payload["confirmed"] = True
+        self.assertEqual(other.post(approve, headers=headers, json=payload).status_code, 403)
+        self.assertEqual(owner.patch(f"{membership}/{other_id}", headers=origin, json={"role": "editor"}).status_code, 200)
+        self.assertEqual(other.get(routes, headers=headers).json()["items"], [])
+        self.assertEqual(other.post(approve, headers=headers, json=payload).status_code, 404)
+        repeated = {**payload, "items": payload["items"] * 2}
+        self.assertEqual(owner.post(approve, headers=headers, json=repeated).status_code, 422)
+        oversized = {**payload, "items": [{"index": 0, "title": "x" * 221, "details": ""}]}
+        self.assertEqual(owner.post(approve, headers=headers, json=oversized).status_code, 422)
+        self.assertEqual(projects(), [])
+        success = owner.post(approve, headers=headers, json=payload)
+        self.assertEqual(success.status_code, 200, success.text)
+        self.assertEqual(owner.post(approve, headers=headers, json=payload).json(), success.json())
+        self.assertEqual([row["name"] for row in projects()], ["Pilot release"])
+        self.assertEqual([row["title"] for row in owner.get("/api/tasks", headers=headers).json()["items"]], ["Custom smoke tests"])
+
+        cancelled = owner.post(routes, headers=headers, json={"template_id": "research"}).json()
+        cancelled_path = f'{routes}/{cancelled["id"]}'
+        self.assertEqual(owner.delete(cancelled_path, headers=headers).status_code, 204)
+        self.assertEqual(owner.post(cancelled_path + "/confirm", headers=headers, json=payload).status_code, 409)
+
+        demo = owner.post("/api/workspaces/demo", headers=origin)
+        self.assertEqual(demo.status_code, 201, demo.text)
+        self.assertTrue(demo.json()["is_demo"])
+        demo_id = demo.json()["id"]
+        demo_scope = {**origin, "X-Workspace-ID": demo_id}
+        self.assertEqual(owner.post("/api/workspaces/demo", headers=origin).json()["id"], demo_id)
+        self.assertEqual([row["name"] for row in projects(scope=demo_scope)], ["Community bike-share pilot"])
+        self.assertEqual([row["name"] for row in projects()], ["Pilot release"])
+        self.assertEqual(other.get("/api/projects", headers=demo_scope).status_code, 404)
+        self.assertEqual(owner.post(f"/api/workspaces/{demo_id}/members", headers=origin,
+                                    json={"account_id": other_id, "role": "viewer"}).status_code, 403)
+        self.assertNotEqual(other.post("/api/workspaces/demo", headers=origin).json()["id"], demo_id)
+
+    def test_ai_project_plan_has_bounded_context_and_daily_briefing_excludes_other_projects(self):
+        self.callback(self.start_flow(), sub="ai-portfolio-owner")
+        origin = {"Origin": WEB}
+        wid = self.client.post("/api/workspaces", headers=origin, json={"name": "Portfolio AI test"}).json()["id"]
+        headers = {**origin, "X-Workspace-ID": wid}
+        own = self.client.post("/api/projects", headers=headers, json={"name": "Repair café"}).json()["id"]
+        second = self.client.post("/api/projects", headers=headers, json={"name": "Unrelated personal project"}).json()["id"]
+        for project, title in ((own, "Repair supplies"), (second, "Unrelated private deadline")):
+            self.client.post("/api/tasks", headers=headers, json={
+                "title": title, "project_id": project, "due_date": "2026-12-15",
+            })
+        provider = Mock()
+        valid_plan = json.dumps({
+            "project": {"title": "Plant exchange", "details": "Organize the event"},
+            "items": [{"kind": kind, "title": f"Proposed {kind}", "details": "Review this."}
+                      for kind in ("task", "milestone", "research", "idea", "decision")],
+        })
+        provider.generate.side_effect = [
+            '{"project": {"title": "Incomplete"}}',
+            valid_plan,
+            "Confirm the supplies for today.",
+        ]
+        with patch.dict(os.environ, {"PROJECT_HQ_COPILOT_MODEL": "test-model"}), patch.dict(
+            main.app.dependency_overrides, {copilot.get_provider: lambda: provider}
+        ):
+            body = {"description": "Plan a neighbourhood plant exchange.", "selection": {"provider": "ollama"}}
+            routes = "/api/project-plans/drafts"
+            self.assertEqual(self.client.post(routes, headers=headers, json=body).status_code, 502)
+            self.assertEqual(self.client.get(routes, headers=headers).json()["items"], [])
+            response = self.client.post(routes, headers=headers, json=body)
+            self.assertEqual(response.status_code, 201, response.text)
+            call = provider.generate.call_args.args[0]
+            self.assertTrue(call.json_object)
+            self.assertEqual(call.messages[1].content, body["description"])
+            self.assertEqual(len(self.client.get("/api/projects", headers=headers).json()["items"]), 2)
+            result = self.client.post("/api/copilot/ask", headers=headers, json={
+                "project_id": own, "intent": "daily_briefing", "as_of": "2026-12-15",
+            })
+            self.assertEqual(result.status_code, 200, result.text)
+            self.assertIn("1 open tasks and 0 open milestones due today.", result.json()["facts"])
+            context = provider.generate.call_args.args[0].messages[1].content
+            self.assertIn("Repair supplies", context)
+            self.assertNotIn("Unrelated", context)
+
+        cloud = Mock()
+        cloud.generate.return_value = valid_plan
+        settings = f"/api/workspaces/{wid}/ai"
+        with (
+            patch.dict(os.environ, {
+                "PROJECT_HQ_MANAGED_AI_CATALOG": json.dumps([
+                    {"id": "planner", "provider": "openai", "model": "fixture-model", "label": "Test planner"},
+                ]),
+                "PROJECT_HQ_MANAGED_OPENAI_API_KEY_FILE": "",
+                "PROJECT_HQ_MANAGED_OPENAI_API_KEY": "managed-fixture",
+                "PROJECT_HQ_AI_ENCRYPTION_KEY": Fernet.generate_key().decode(),
+            }),
+            patch.dict(external_copilot.PROVIDERS, {"openai": Mock(return_value=cloud), "gemini": Mock(return_value=cloud)}),
+            patch.dict(external_copilot.GATES, {"gemini": external_copilot.UsageGate()}),
+            patch.object(managed_ai, "USAGE", managed_ai.ManagedUsage()),
+        ):
+            saved = self.client.put(settings + "/providers/gemini", headers=origin,
+                                    json={"model": "fixture-gemini", "api_key": "workspace-fixture"})
+            self.assertEqual(saved.status_code, 200, saved.text)
+            for selection in ({"managed_model_id": "planner"}, {"provider": "gemini"}):
+                body["selection"] = selection
+                cloud.reset_mock()
+                self.assertEqual(self.client.post(routes, headers=headers, json=body).status_code, 422)
+                cloud.generate.assert_not_called()
+                response = self.client.post(routes, headers=headers, json={**body, "allow_external": True})
+                self.assertEqual(response.status_code, 201, response.text)
+                self.assertEqual(cloud.generate.call_args.args[0].messages[1].content, body["description"])
+                self.assertNotIn("workspace-fixture", response.text)
+                self.assertNotIn("managed-fixture", response.text)
+            self.assertEqual(self.client.put(settings, headers=origin, json={
+                "default_provider": "ollama", "external_enabled": False,
+            }).status_code, 200)
+            cloud.reset_mock()
+            for selection in ({"managed_model_id": "planner"}, {"provider": "gemini"}):
+                body["selection"] = selection
+                self.assertIn(self.client.post(routes, headers=headers, json={**body, "allow_external": True})
+                              .status_code, (403, 503))
+            cloud.generate.assert_not_called()
 
     def test_two_accounts_workspace_isolation_and_role_changes(self):
         alice = self.client

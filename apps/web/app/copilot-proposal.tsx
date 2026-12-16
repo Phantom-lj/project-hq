@@ -16,13 +16,14 @@ export type Draft = {
   receipt: { items: { id: string; operation: string; title: string }[] } | null;
 };
 
-export function CopilotProposal({ url, api, sourceProjectId, projects, provider, request, source = "reply", initialDraft, excludedId, onDraft }: {
+export function CopilotProposal({ url, api, sourceProjectId, projects, provider, request, source = "reply", initialDraft, excludedId, managedId, onDraft }: {
   url: string; api: string; sourceProjectId: string; projects: Project[];
   provider: keyof typeof aiProviderLabels;
   request: (url: string, init?: RequestInit) => Promise<Response>;
   source?: "reply" | "import";
   initialDraft?: Draft;
   excludedId?: string;
+  managedId?: string;
   onDraft?: (draft: Draft) => void;
 }) {
   const [draft, setDraft] = useState(initialDraft);
@@ -77,7 +78,7 @@ export function CopilotProposal({ url, api, sourceProjectId, projects, provider,
     }
     setConsent(false);
     const result = await update("", "POST", source === "import"
-      ? { allow_external: consent, provider }
+      ? { allow_external: consent, ...(managedId ? { managed_model_id: managedId } : { provider }) }
       : { allow_external: consent });
     if (result) setItems(result.items.map((item) => ({ ...item, selected: false, targetId: "" })));
   }

@@ -5,6 +5,15 @@ from app.services import as_dict, record_activity, uid
 from app.workspace_data import owned_add, owned_select
 
 
+def create_project_record(db, payload):
+    project = Project(id=uid(), **payload.model_dump())
+    owned_add(db, project)
+    db.flush()
+    db.refresh(project)
+    record_activity(db, "created", "project", project.id, f"Created project: {project.name}")
+    return as_dict(project)
+
+
 def project_for_write(db, project_id: str):
     return db.scalar(owned_select(db, Project).where(Project.id == project_id).with_for_update())
 
@@ -21,8 +30,10 @@ def validate_task_dependencies(db, project_id: str, dependencies: str, task_id: 
             raise HTTPException(422, "Task dependencies must belong to this project.")
 
 
-def create_record(db, model, payload, kind, title_field="title"):
+def create_record(db, model, payload, kind, title_field="title", *, server_values=None):
     values = payload.model_dump()
+    if server_values:
+        values.update(server_values)
     if model is Task and not values.get("project_id"):
         raise HTTPException(422, "A task requires a project.")
     if values.get("project_id") and not project_for_write(db, values["project_id"]):
@@ -33,7 +44,9 @@ def create_record(db, model, payload, kind, title_field="title"):
     owned_add(db, obj)
     db.flush()
     db.refresh(obj)
-    record_activity(db, "created", kind, obj.id, f"Created {kind[:-1] if kind.endswith('s') else kind}: {getattr(obj, title_field)}")
+    record_activity(db, "created", kind, obj.id,
+                    f"Created {kind[:-1] if kind.endswith('s') else kind}: {getattr(obj, title_field)}",
+                    project_id=getattr(obj, "project_id", None))
     return as_dict(obj)
 
 
@@ -47,5 +60,7 @@ def update_record(db, model, obj, values, kind):
         setattr(obj, key, value)
     db.flush()
     db.refresh(obj)
-    record_activity(db, "updated", kind, obj.id, f"Updated {kind}: {getattr(obj, 'name', getattr(obj, 'title', obj.id))}")
+    record_activity(db, "updated", kind, obj.id,
+                    f"Updated {kind}: {getattr(obj, 'name', getattr(obj, 'title', obj.id))}",
+                    project_id=getattr(obj, "project_id", None))
     return as_dict(obj)
