@@ -5,7 +5,7 @@ type TaskStatus = typeof taskStatuses[number];
 export type Task = {
   id: string;
   title: string;
-  status: TaskStatus;
+  status: string;
   priority: string;
   project_id: string;
   due_date?: string;
@@ -17,6 +17,14 @@ export type Task = {
 const nextStatus: Partial<Record<TaskStatus, TaskStatus>> = {
   Backlog: "Todo", Todo: "In Progress", "In Progress": "Review", Blocked: "Todo", Review: "Done",
 };
+
+function boardStatus(task: Task) {
+  return task.status || "No status";
+}
+
+function isTaskStatus(status: string): status is TaskStatus {
+  return taskStatuses.some((option) => option === status);
+}
 
 export function TaskBoard({ tasks, projectName, onAdd, onEdit, onMove, onDelete }: {
   tasks: Task[];
@@ -35,12 +43,13 @@ export function TaskBoard({ tasks, projectName, onAdd, onEdit, onMove, onDelete 
   const statusFilter = useRef<HTMLSelectElement>(null);
   const [edges, setEdges] = useState({ earlier: false, later: false });
   const [moved, setMoved] = useState<{ id: string }>();
+  const statusChoices = [...new Set([...taskStatuses, ...tasks.map(boardStatus)])];
   const filtered = tasks.filter((task) =>
-    (!status || task.status === status) && (!priority || task.priority === priority)
+    (!status || boardStatus(task) === status) && (!priority || task.priority === priority)
     && task.title.toLowerCase().includes(query.trim().toLowerCase())
   );
-  const columns = taskStatuses.filter((column) => !status || column === status)
-    .map((label) => ({ label, items: filtered.filter((task) => task.status === label) }));
+  const columns = statusChoices.filter((column) => !status || column === status)
+    .map((label) => ({ label, items: filtered.filter((task) => boardStatus(task) === label) }));
   const emptyStatuses = status ? [] : columns.filter(({ items }) => items.length === 0);
 
   useEffect(() => {
@@ -60,7 +69,7 @@ export function TaskBoard({ tasks, projectName, onAdd, onEdit, onMove, onDelete 
       observer.disconnect();
       element.removeEventListener("scroll", measure);
     };
-  }, [status]);
+  }, [status, statusChoices.length]);
 
   useEffect(() => {
     if (!moved) return;
@@ -94,7 +103,7 @@ export function TaskBoard({ tasks, projectName, onAdd, onEdit, onMove, onDelete 
         <input className="filterinput" aria-label="Find a task" placeholder="Find a task…" value={query} onChange={(event) => setQuery(event.target.value)} />
         <select ref={statusFilter} className="filterselect" aria-label="Task status" value={status} onChange={(event) => setStatus(event.target.value)}>
           <option value="">All statuses</option>
-          {taskStatuses.map((value) => <option key={value}>{value}</option>)}
+          {statusChoices.map((value) => <option key={value}>{value}</option>)}
         </select>
         <select className="filterselect" aria-label="Task priority" value={priority} onChange={(event) => setPriority(event.target.value)}>
           <option value="">All priorities</option>
@@ -114,7 +123,8 @@ export function TaskBoard({ tasks, projectName, onAdd, onEdit, onMove, onDelete 
       </div>}
       <div id="workspace-task-board" ref={board} className="kanban hq-kanban" tabIndex={0} role="region" aria-label="Task board">
         {columns.map(({ label, items }) => {
-          const target = nextStatus[label];
+          const standardStatus = isTaskStatus(label) ? label : undefined;
+          const target = standardStatus ? nextStatus[standardStatus] : undefined;
           return (
             <section className={`kanban-col ${!status && !items.length ? "task-board-empty-column" : ""}`} key={label} aria-label={label}>
               <h2 className="kanban-title">{label}<span className="countpill">{items.length}</span></h2>
@@ -136,7 +146,7 @@ export function TaskBoard({ tasks, projectName, onAdd, onEdit, onMove, onDelete 
                 </article>
               ))}
               {!items.length && <p className="muted small board-empty">No tasks</p>}
-              {onAdd && <button className="addtask" onClick={() => onAdd(label)}>Add task</button>}
+              {onAdd && standardStatus && <button className="addtask" onClick={() => onAdd(standardStatus)}>Add task</button>}
             </section>
           );
         })}
@@ -145,7 +155,7 @@ export function TaskBoard({ tasks, projectName, onAdd, onEdit, onMove, onDelete 
           <ul>
             {emptyStatuses.map(({ label }) => <li key={label}>
               <span>{label}</span>
-              {onAdd && <button type="button" className="btn" aria-label={`Add task in ${label}`} onClick={() => onAdd(label)}>Add task</button>}
+              {onAdd && isTaskStatus(label) && <button type="button" className="btn" aria-label={`Add task in ${label}`} onClick={() => onAdd(label)}>Add task</button>}
             </li>)}
           </ul>
         </details>}

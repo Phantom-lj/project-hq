@@ -285,6 +285,27 @@ The user approved the local commit `Establish the functional local MVP baseline`
 - The acceptance stack was stopped. Docker reported no running acceptance services and retained its PostgreSQL, Keycloak, and Ollama volumes.
 - The user approved the local `v0.5.2-feature-complete` checkpoint. The visual overhaul awaits separate approval.
 
+## Functional audit for `v0.6.0-feature-complete`
+
+The audit started from `cc15d13423f77a315fd67d7d57386d313abf0939` (the existing `v0.5.2-feature-complete` checkpoint). The user's manual result is an aggregate pass for Priorities 6–10 and live Gemini, OpenAI, and Ollama. The user supplied no per-check outcomes, individual failures, or model IDs. The table records what this audit verified independently.
+
+| Area | Result and evidence |
+| --- | --- |
+| Authentication and authorization | Verified local Keycloak registration, email verification through Mailpit, and sign-in with two disposable accounts. Backend tests covered invalid callbacks, expired and revoked sessions, origin checks, and role enforcement. |
+| Workspace and account isolation | Verified the second account could neither open the first account's project nor find it in workspace search at 360 × 800. Regression coverage includes viewer permissions and private history, drafts, bookmarks, credential handling and demos. |
+| Projects and tasks | Initial browser check failed for a saved `Completed` task. Its project list showed it, while the workspace board omitted it. The board now includes saved status values in its columns and filters, and the record editor shows the saved value. The desktop rerun verified the column, filter and editor. Backend lifecycle tests covered record writes and deletes. |
+| Personal productivity | Regression coverage passed for personal task assignment, subtasks and checklists. The saved checklist item was visible in the desktop editor after the full stack restart. |
+| Intelligence, calendar and timeline | Regression coverage passed for calculated progress and health, schedules, project activity, and authorized briefing context. The desktop run opened Schedule → Timeline and Report. Earlier browser evidence covers the calendar grid, month navigation and report copying. |
+| Knowledge, search and export | Backend tests passed for scoped records, bookmarks, links, attachments and exports. Desktop Quick actions found the project by name. The mobile search check found no foreign records. Earlier browser evidence covers preview, downloads and the owner export. |
+| Managed AI, BYOK, and Ollama | Automated coverage passed for provider adapters, policy and credential boundaries, timeouts, quota and concurrency, and Ollama transport behavior. No live provider requests were made during this audit. Live acceptance remains user-reported and the earlier live Ollama preflight is recorded separately. |
+| Conversational Copilot and actionable proposals | Regression coverage passed for history privacy, provider selection, regeneration, consent, approval, cancellation, invalid records, duplicate prevention, and optional proposal extraction from imported content. |
+| Natural-language project creation and templates | Tests passed for plan validation, cloud consent with mocked providers, edited and selected records, discard, viewer denial, and idempotent confirmation. |
+| Daily briefings | Regression coverage passed for calculated due-today counts and project-only context. The earlier live preflight returned a briefing and the expected count. |
+| Command palette and demo | Desktop keyboard activation and scoped project launch passed. Mobile Quick actions search denied foreign data. Backend tests passed for demo opt-in, idempotent creation and cross-account denial. |
+| Database persistence | Fresh disposable PostgreSQL migrated to `0013 (head)`, and both SQLite and PostgreSQL migration lifecycle tests passed. Both seeded task rows and the checklist survived a restart of the disposable stack. |
+
+The final backend rerun passed all 29 tests in 9.912 seconds with both migration lifecycle tests and no schema drift. The Next.js 16.5.1 production rebuild compiled, passed TypeScript checks, and generated static pages. The API image also built. The audit stack was stopped with its PostgreSQL and Keycloak volumes retained. Full accessibility conformance, production configuration, and live integrations remain outside the verified results. [Manual acceptance evidence](FINAL_ACCEPTANCE.md) · [Frontend inventory](UI_REDESIGN_INVENTORY.md)
+
 ## Remaining checks and limits
 
 - Collaboration items remain deferred, including invitations, ownership transfer, expanded roles and membership management, self-service account and workspace deletion, legacy ownership adoption, and advanced notifications.

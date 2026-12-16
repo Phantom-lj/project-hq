@@ -1,5 +1,18 @@
 # Final functional acceptance
 
+## Recorded manual evidence
+
+The user reported completing and passing Priorities 6–10, including live Gemini, OpenAI, and Ollama. This is an aggregate manual pass. The user supplied no individual test results, failures, model IDs, or list of omitted checks. Keep individual checklist results open until there is evidence for them. Automated, browser and provider smoke results are listed separately in [Build status](BUILD_STATUS.md).
+
+| Manual evidence | Recorded result |
+| --- | --- |
+| Priorities 6–10 overall | Verified by user report |
+| Gemini, OpenAI and Ollama overall | Verified by user report as live |
+| Individually failed manual steps | None reported |
+| Individual checklist results, model IDs, and live endpoint-by-endpoint coverage | Untested in this audit and unspecified in the user report |
+
+## Run the checklist
+
 Use the disposable `project-hq-final-acceptance` stack on this machine. It has its own PostgreSQL, Keycloak, and Ollama volumes. Register two fresh accounts such as `final-owner@example.test` and `final-viewer@example.test`. Use separate browser profiles. Complete email verification in Mailpit and use synthetic project data throughout.
 
 | Service | Address |
@@ -101,7 +114,7 @@ Refresh Project HQ and open a regular workspace as its owner. In **Settings → 
 4. In each confirmed AI project, add one open task due today and one open milestone due today. Open the project's **Briefing** tab, set **Request** to **Daily briefing**, choose that project's live provider, and select **Ask Copilot**. Confirm external sharing for managed providers before sending. Verify the as-of date and due-today counts against the records. Compare the calculated facts with the generated advice. Move a date to tomorrow and request a new briefing to see the count change.
 5. Press **Ctrl+K** or **Cmd+K**. Search for **New task**, use the down arrow and Enter, then exit with Esc. Search for the saved project and navigate to it. Search for the edited task title from the workspace header. Repeat at 360 × 800 using **Quick actions**.
 6. On each account, choose **Account → Try sample workspace**. Check the **Demo workspace** label and **Community bike-share pilot** project. Return to each regular workspace and check its own records. Before adding any membership, open the first account's regular project URL and demo URL in the second account's profile. Expect each to be unavailable. Search for the first account's project and edited task as the second account. Expect no matches.
-7. In the first account's **Manage members** panel, add the second account ID as a **Viewer**. Refresh workspaces in the second profile. The viewer should be able to read the shared project, with no new-plan, edit, or managed AI controls there. The first account's private Copilot conversations and demo should remain inaccessible. Remove the disposable membership and verify access closes again.
+7. In the first account's **Settings → Manage members** panel, add the second account ID as a **Viewer**. Refresh workspaces in the second profile. The viewer should be able to read the shared project, with no new-plan, edit, or managed AI controls there. The first account's private Copilot conversations and demo should remain inaccessible. Remove the disposable membership and verify access closes again.
 8. Record a project name, task status, checked checklist item, conversation title, and demo URL. Restart the stack with the commands above, reload, and sign in again if prompted. Reopen the same records and verify each saved value and workspace selection. Confirm there is still only one demo per account.
 
 ## One-session checklist for Priorities 6–10
@@ -119,3 +132,5 @@ Use the same regular workspace and projects across these checks. Mark each row a
 Use the earlier guides for detailed checks on provider limits, BYOK, task roles, reports, and knowledge exports. [Managed AI](MANAGED_AI_ACCEPTANCE.md) · [My Tasks](MY_TASKS.md) · [Project Intelligence](PROJECT_INTELLIGENCE.md) · [Knowledge Hub](KNOWLEDGE_HUB.md)
 
 Keep a simple result log with the provider, model ID, feature, and observed outcome. The earlier automated and browser runs used simulated responses. A response generated in this acceptance stack by its real Ollama container or a successfully configured managed provider counts as live. Leave credentials out of screenshots and notes.
+
+For a new run on another machine, follow the [portable identity setup](IDENTITY.md) and add AI using the [managed and local provider setup](COPILOT.md). The acceptance wrapper above belongs to the prepared Windows/WSL sandbox.

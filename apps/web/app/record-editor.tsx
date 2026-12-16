@@ -164,6 +164,7 @@ export function RecordModal({ module, row, projects, tasks, readOnly, assignToMe
       {field.label}
       {field.type === "textarea" ? <textarea required={field.required} value={value} onChange={(event) => change(field.name, event.target.value)} />
         : field.type === "select" ? <select value={value} onChange={(event) => change(field.name, event.target.value)}>
+          {typeof value === "string" && !field.options?.includes(value) && <option value={value}>{value || "Not set"}</option>}
           {field.options?.map((option) => <option key={option}>{option}</option>)}
         </select>
         : field.type === "project" ? <select required={field.required} value={value} onChange={(event) => change(field.name, event.target.value)}>

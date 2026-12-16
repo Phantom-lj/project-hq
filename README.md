@@ -1,10 +1,16 @@
-# Project HQ v0.5.0 — Database Foundation
+# Project HQ
 
-A calm, light-theme project operating system for your portfolio. This package combines the v0.3 Notion integration milestone and v0.4 project-workspace milestone in one release.
+Project HQ is a local project and knowledge management application built as a software engineering portfolio project. The signed-in workspace brings project planning, personal tasks, knowledge libraries, and optional AI into one application.
 
-Project HQ can now use PostgreSQL or SQLite. Alembic creates and versions the schema before the API starts. Fresh databases begin with zero records.
+Fresh installations begin with zero project records. The demo is a separate private workspace that an account chooses to create. For the full experience, start the Keycloak and PostgreSQL sandbox. The PowerShell and default SQLite Compose instructions below run the single-user mode. [Signed-in setup](docs/IDENTITY.md)
 
-## What's new in v0.4
+- **Plan and deliver projects.** Create a project manually, from a template, or from an AI plan you can edit and approve. Track team and personal tasks, subtasks, checklists, milestones, schedules, and progress reports.
+- **Keep project knowledge together.** Organize Ideas, Research, and Decisions, attach supported files, use workspace search or Quick actions, and export records.
+- **Use AI with review.** Choose managed OpenAI or Gemini, a workspace-supplied key, or local Ollama. Copilot uses authorized project context. Approve proposed changes before they become project records.
+
+[Architecture](docs/ARCHITECTURE.md) · [Acceptance and known limits](docs/FINAL_ACCEPTANCE.md) · [Build status](docs/BUILD_STATUS.md) · [Roadmap](docs/ROADMAP.md)
+
+## Earlier v0.4 release notes
 
 ### UI / UX
 - Warm off-white and sage-green palette designed for long work sessions.
@@ -51,7 +57,7 @@ Project HQ can now use PostgreSQL or SQLite. Alembic creates and versions the sc
 - npm
 - Docker optional
 
-## Run locally (Windows PowerShell)
+## Run single-user mode locally (Windows PowerShell)
 
 ### 1. Configure environment
 

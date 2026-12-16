@@ -15,7 +15,7 @@ At each milestone, record the tests that ran, the results, and any remaining gap
 - **Priority 9 — Knowledge Hub.** Implemented the Research, Decisions, and Ideas libraries with Markdown preview, tags and filters, bookmarks, related records, restricted attachments, workspace search, and exports. Local verification passed and the user accepted the milestone. [Manual verification](KNOWLEDGE_HUB.md) · [Build evidence](BUILD_STATUS.md#priority-9--knowledge-hub)
 - **Priority 10 — Portfolio differentiators.** Implemented natural-language planning with explicit approval, editable project templates, quick actions for navigation and record creation, on-demand daily AI briefings, and an opt-in private demo workspace. The user reports that final manual acceptance for Priorities 6–10 passed, including live Gemini, OpenAI, and Ollama. [Manual verification](FINAL_ACCEPTANCE.md) · [Build evidence](BUILD_STATUS.md)
 
-The local feature-complete checkpoint is `v0.5.2-feature-complete`. The visual overhaul awaits separate design guidance.
+The approved local checkpoint is `v0.6.0-feature-complete`. The earlier `v0.5.2-feature-complete` checkpoint remains available. The redesign scope and current frontend are documented in the [UI redesign inventory](UI_REDESIGN_INVENTORY.md). The visual overhaul awaits separate design guidance.
 
 After functional development, plan the visual overhaul with separate design guidance. Scope includes branding and logo, public landing page, customized authentication, design system, dashboard and project screens, Copilot, responsive layouts, and an interactive recruiter demonstration workspace.
 
