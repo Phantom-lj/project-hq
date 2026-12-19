@@ -74,14 +74,15 @@ class IdentityTest(unittest.TestCase):
             "sub": "disposable-user", "sid": "provider-session", **claims,
         }, self.key, algorithm="RS256", headers={"kid": "fixture"})
 
-    def start_flow(self, client=None):
-        result = (client or self.client).get("/api/auth/login")
+    def start_flow(self, client=None, *, register=False):
+        result = (client or self.client).get("/api/auth/login", params={"register": "true"} if register else None)
         self.assertEqual(result.status_code, 303)
         self.assertIn("HttpOnly", result.headers["set-cookie"])
         self.assertIn("SameSite=lax", result.headers["set-cookie"])
         query = parse_qs(urlsplit(result.headers["location"]).query)
         self.assertEqual(query["code_challenge_method"], ["S256"])
         self.assertEqual(query["redirect_uri"], [API + "/api/auth/callback"])
+        self.assertEqual(query.get("prompt"), ["create"] if register else None)
         return {key: value[0] for key, value in query.items()}
 
     def callback(self, flow, client=None, **token_claims):
@@ -128,6 +129,12 @@ class IdentityTest(unittest.TestCase):
         self.assertIn("/protocol/openid-connect/logout?", logout.headers["location"])
         self.client.cookies.set(SESSION_COOKIE, cookie)
         self.assertIsNone(self.client.get("/api/auth/session").json()["identity"])
+
+    def test_registration_uses_the_existing_protected_callback(self):
+        reply = self.callback(self.start_flow(register=True))
+        self.assertEqual(reply.headers["location"], WEB + "/")
+        self.assertNotIn(FLOW_COOKIE, self.client.cookies)
+        self.assertEqual(self.client.get("/api/auth/session").json()["identity"]["email"], EMAIL)
 
     def test_rejects_unbound_callbacks_and_invalid_claims(self):
         self.start_flow()
@@ -1151,6 +1158,15 @@ class IdentityTest(unittest.TestCase):
         self.assertNotIn("Foreign-only", json.dumps(details))
         projects = owner.get("/api/projects", headers=headers).json()["items"]
         self.assertEqual(next(row for row in projects if row["id"] == project)["completion_percent"], 50)
+        portfolio = viewer.get("/api/overview", headers=headers, params={"as_of": "2026-12-12"}).json()
+        self.assertEqual(portfolio["tasks_due_today"], 1)
+        self.assertEqual(portfolio["tasks_overdue"], 0)
+        self.assertEqual(portfolio["tasks_done"], 2)
+        self.assertEqual([item["title"] for item in portfolio["upcoming_milestones"]], ["Inventory review"])
+        summaries = {row["id"]: row for row in portfolio["projects"]}
+        self.assertEqual(set(summaries), {project, neighbor})
+        self.assertEqual(summaries[project]["completion"], details["metrics"]["completion"])
+        self.assertEqual(summaries[project]["health"]["label"], "Needs attention")
 
         adapter = Mock()
         adapter.generate.return_value = "Suggested next step: confirm who can open the storage room."

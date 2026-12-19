@@ -1,0 +1,146 @@
+.ws-shell {
+  --ws-detail-surface: var(--ws-carbon-tone);
+  --ws-divider: color-mix(in srgb, var(--line) 72%, transparent);
+}
+
+.ws-shell :is(.panel, .modal, .empty) { border-radius: var(--ws-radius); }
+.ws-shell .panel :is(h2, h3) { margin-top: 0; }
+.ws-shell .tasktitle { color: var(--text); font: inherit; font-weight: 700; overflow-wrap: anywhere; }
+.ws-shell .tasktitle:hover, .ws-shell .tasktitle:focus-visible { color: var(--accent); }
+.ws-shell :is(.error, .dangertext) { color: var(--bad); }
+.ws-shell :is(.taskactions, .nextaction, .portfolio-item, .workspace-member-row) { border-color: var(--line); }
+.ws-shell .btn:hover { transform: none; }
+.ws-shell .btn.primary:hover { background: var(--ws-action); }
+.ws-shell .btn:disabled { opacity: .62; cursor: default; filter: none; }
+.ws-shell .hq-subnav { flex-wrap: wrap; overflow: visible; gap: 0 8px; }
+.ws-shell .hq-subnav .workspace-tab { min-height: 44px; padding-inline: 12px; }
+.ws-shell .field { min-width: 0; }
+.ws-shell .field :is(input, textarea, select) { min-width: 0; max-width: 100%; font: inherit; font-weight: 400; font-size: 14px; }
+.ws-shell :where(label) :is(input[type=checkbox], input[type=radio]) { accent-color: var(--ws-action); }
+.ws-shell :is(summary, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ws-shell .skip-link { background: var(--panel); border-radius: 8px; }
+.ws-shell .tag { white-space: normal; }
+.ws-shell .account-popover { display: grid; gap: 8px; }
+.ws-shell .account-popover p { margin: 0; }
+.ws-shell .account-popover a { text-decoration: none; }
+.ws-shell .account-popover input { width: 100%; }
+.ws-demo-notice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+
+.ws-task-filters { grid-template-columns: minmax(160px, 1.3fr) repeat(4, minmax(0,1fr)); }
+.ws-shell .personal-task-list { gap: 0; }
+.ws-shell .personal-task-list .listline { align-items: center; }
+.ws-shell .personal-task-copy p { margin: 4px 0 0; }
+.ws-shell .hq-kanban { border-radius: 8px; scrollbar-color: var(--muted) var(--panel2); }
+.ws-shell .hq-kanban .kanban-col { background: var(--ws-detail-surface); padding: 12px; }
+.ws-shell .kanban-title::before {
+  content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--lane-color, var(--muted)); flex: none;
+}
+.ws-shell .kanban-title { justify-content: flex-start; gap: 8px; padding-bottom: 12px; }
+.ws-shell .kanban-title .countpill { margin-inline-start: auto; }
+.ws-shell [data-status="In Progress"], .ws-shell [data-status="Review"] { --lane-color: var(--accent); }
+.ws-shell [data-status="Blocked"] { --lane-color: var(--bad); }
+.ws-shell [data-status="Done"], .ws-shell [data-status="Completed"] { --lane-color: var(--good); }
+.ws-shell .taskcard { padding: 12px; border-radius: 10px; box-shadow: none; }
+.ws-shell .taskcard h3 { margin: 0; font-size: 14px; }
+.ws-shell .addtask { min-height: 40px; border-style: dashed; }
+.ws-shell .addtask:hover { color: var(--accent); border-color: var(--accent); }
+.ws-shell .task-board-scroll { flex-wrap: wrap; }
+.ws-shell .task-board-empty-statuses summary { padding-block: 10px; }
+
+.ws-editor-title { display: flex; align-items: center; gap: 12px; }
+.ws-shell .ws-task-drawer[open] {
+  inset: 0 0 0 auto; margin: 0; width: min(590px,100vw); max-width: 100%;
+  height: 100dvh; max-height: 100dvh; border-radius: 14px 0 0 14px; padding: 24px;
+}
+.ws-shell .ws-task-drawer .editor-form { flex: 1; }
+.ws-shell .ws-task-drawer .editor-body { flex: 1; }
+.ws-shell :is(.ws-task-drawer, .ws-knowledge-editor) .editor-footer { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.ws-shell .ws-knowledge-editor { width: min(820px, calc(100vw - 24px)); }
+.ws-shell .ws-knowledge-editor .markdown-field textarea { min-height: 128px; }
+.ws-shell .markdown-preview { background: var(--ws-detail-surface); }
+.ws-shell .markdown-preview a { color: var(--accent); }
+
+.ws-project-filter { width: min(100%, 390px); }
+.ws-shell .project-calendar { display: grid; gap: 4px; }
+.ws-shell .calendar-day {
+  min-height: clamp(58px, 7vw, 96px); background: var(--ws-detail-surface); padding: 8px; gap: 4px;
+  text-align: start; font-size: 13px; transition: background .15s;
+}
+.ws-shell .calendar-day:not([aria-current]):not([aria-pressed="true"]):hover { background: var(--panel2); }
+.ws-calendar-event {
+  width: 100%; display: flex; align-items: center; gap: 4px; background: var(--accent-soft); color: var(--accent);
+  justify-content: space-between; padding: 3px 4px; border-radius: 4px; line-height: 1.2;
+}
+.ws-calendar-event span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 11px; }
+.ws-timeline { border-inline-start: 1px solid var(--line); margin-inline-start: 8px; }
+.ws-timeline-month { padding: 0 0 16px 20px; position: relative; }
+.ws-timeline-month h4 { margin: 0; color: var(--accent); }
+.ws-timeline-month::before {
+  content: ""; width: 9px; height: 9px; position: absolute; inset: 7px auto auto -5px; border-radius: 50%; background: var(--ws-action);
+}
+
+.ws-shell .copilot-chat { max-width: none; }
+.ws-chat-layout { display: grid; grid-template-columns: minmax(215px, .7fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+.ws-chat-history, .ws-chat-main { gap: 14px; }
+.ws-chat-heading, .ws-briefing-facts, .ws-settings-profile { display: flex; align-items: flex-start; gap: 14px; overflow-wrap: anywhere; }
+.ws-briefing-facts > div { flex: 1; min-width: 0; max-width: 480px; }
+.ws-briefing-facts p { margin: 4px 0 10px; }
+.ws-chat-history :is(.pillrow, form) > * { max-width: 100%; }
+.ws-chat-history .btn { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.ws-chat-question {
+  width: fit-content; max-width: 90%; margin: 0 0 14px auto; padding: 8px 14px; border-radius: 12px 12px 4px 12px;
+  background: var(--accent-soft); color: var(--text); overflow-wrap: anywhere;
+}
+.ws-chat-question p { margin-bottom: 0; }
+.ws-shell .copilot-transcript > li + li { border-top: 1px solid var(--line); padding-top: 16px; }
+.ws-chat-composer { padding: 16px; border: 1px solid var(--line); border-radius: var(--ws-radius); background: var(--ws-detail-surface); }
+.ws-chat-composer textarea { min-height: 80px; }
+.ws-consent { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--accent-soft); overflow-wrap: anywhere; }
+.ws-copilot-answer h3 { margin: 16px 0 8px; }
+.ws-copilot-answer li { overflow-wrap: anywhere; }
+.ws-proposal { border-inline-start: 2px solid var(--accent); padding: 12px; margin-top: 10px; background: var(--ws-detail-surface); border-radius: 0 10px 10px 0; }
+.ws-shell .proposal-item { border-color: var(--line); }
+.ws-import { width: min(100%, 900px); }
+
+.ws-library-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.ws-library-toolbar > .field { flex: 1 1 180px; }
+.ws-create-note { position: relative; }
+.ws-create-note .panel {
+  position: absolute; z-index: 3; inset: auto 0 auto auto; padding: 8px; min-width: 136px; display: grid; gap: 4px;
+}
+.ws-library-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 16px; padding: 0; margin: 0; list-style: none; }
+.ws-note-card { display: grid; align-content: start; gap: 8px; overflow-wrap: anywhere; }
+.ws-note-card p { margin: 0; }
+.ws-note-card h2 { overflow-wrap: anywhere; }
+.ws-note-card .btn { justify-self: start; }
+.ws-note-card.knowledge-row .tasktitle { font-size: 17px; }
+.ws-note-card.knowledge-row .pillrow { margin-top: 10px; }
+.ws-settings-profile p { margin: 6px 0; }
+.ws-ai-settings { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; align-items: start; }
+.ws-ai-settings .ws-settings-feedback { grid-column: 1/-1; }
+.ws-activity-feed { list-style: none; padding: 0; margin: 8px 0 0; }
+.ws-activity-feed li { display: flex; gap: 12px; padding-block: 12px; overflow-wrap: anywhere; }
+.ws-activity-feed li + li { border-top: 1px solid var(--ws-divider); }
+.ws-activity-feed .muted { display: block; }
+.ws-shell .ws-command-search { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.ws-command-search .field { flex: 1; }
+.ws-shell .portfolio-dialog .command-row { text-align: start; justify-content: space-between; }
+.ws-shell .command-row small { flex-shrink: 0; color: var(--muted); }
+.ws-shell .search-results .textbtn { font: inherit; font-weight: 700; min-height: 40px; text-align: start; }
+
+@media (max-width: 1120px) {
+  .ws-task-filters, .ws-library-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 760px) {
+  .ws-chat-layout, .ws-ai-settings { grid-template-columns: minmax(0,1fr); }
+  .ws-shell .ws-task-drawer[open] { border-radius: 0; padding: 16px; }
+}
+@media (max-width: 600px) {
+  .ws-library-grid { grid-template-columns: minmax(0,1fr); }
+  .ws-shell .calendar-day { min-height: 44px; padding: 3px; }
+  .ws-shell .project-calendar { gap: 2px; }
+  .ws-calendar-event { width: 8px; height: 8px; background: var(--ws-action); padding: 0; }
+  .ws-calendar-event > * { display: none; }
+  .ws-shell .taskactions .textbtn, .ws-shell .taskactions .btn { min-height: 44px; }
+  .ws-shell .field :is(input, textarea, select) { font-size: 16px; }
+}

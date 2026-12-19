@@ -1,6 +1,7 @@
 {
   "realm": "project-hq",
   "displayName": "Project HQ",
+  "loginTheme": "project-hq",
   "enabled": true,
   "sslRequired": "none",
   "registrationAllowed": true,

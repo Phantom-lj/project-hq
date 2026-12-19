@@ -72,27 +72,28 @@ export function AISettings({ api, workspaceId, request }: {
 
   const saved = settings.providers[provider];
   const readyToTest = Boolean(saved.model && (provider === "ollama" || saved.has_key));
-  return <section className="panel stack" aria-label="AI settings">
-    <h2>AI settings</h2>
-    <form className="stack" onSubmit={(event) => {
+  return <section className="ws-ai-settings" aria-label="AI settings">
+    <form className="ws-card stack" onSubmit={(event) => {
       event.preventDefault();
       void update("", "PUT", "Workspace AI settings saved.", policy);
     }}>
-      <label className="field">Default provider
+      <h2>Workspace AI policy</h2>
+      <p className="muted">Managed models are configured by the installation administrator and need no personal API key. Custom keys and local Ollama are optional.</p>
+      <label className="field">Default workspace provider
         <select value={policy.default_provider} disabled={busy} onChange={(event) => setPolicy({
           ...policy, default_provider: event.target.value as Provider,
         })}>
           {providers.map((item) => <option value={item} key={item}>{aiProviderLabels[item]}</option>)}
         </select>
       </label>
-      <label><input type="checkbox" checked={policy.external_enabled} disabled={busy}
+      <label className="ws-consent"><input type="checkbox" checked={policy.external_enabled} disabled={busy}
         onChange={(event) => setPolicy({ ...policy, external_enabled: event.target.checked })} /> Enable external AI</label>
       <p className="muted small">Ollama runs on your local installation. OpenAI and Gemini process requests on their servers and may use your paid API quota. Copilot asks for confirmation before sending project content externally.</p>
       <p className="muted small">Presets can send selected project and task fields. Briefings and risk analysis can also send selected milestones and calculated project metrics. Chat can send your question, up to three recent exchanges, and selected fields from the project, tasks, milestones, ideas, research, and decisions. Drafting proposals can send an AI reply or the saved text or Markdown you imported. Saving the original uses no AI.</p>
       <div><button className="btn primary" disabled={busy}>Save workspace AI settings</button></div>
     </form>
-    <form className="stack" onSubmit={saveProvider}>
-      <h3>Provider configuration</h3>
+    <form className="ws-card stack" onSubmit={saveProvider}>
+      <h2>Custom and local providers</h2>
       <label className="field">Configure provider
         <select value={provider} disabled={busy} onChange={(event) => {
           const selected = event.target.value as Provider;
@@ -126,7 +127,7 @@ export function AISettings({ api, workspaceId, request }: {
       </div>
       {provider !== "ollama" && <p className="muted small">Testing sends a sample prompt without project data and may use provider quota.</p>}
     </form>
-    {error && <p role="alert" className="notice hq-error">{error}</p>}
-    {notice && <p role="status" className="notice">{notice}</p>}
+    {error && <p role="alert" className="notice hq-error ws-settings-feedback">{error}</p>}
+    {notice && <p role="status" className="notice ws-settings-feedback">{notice}</p>}
   </section>;
 }

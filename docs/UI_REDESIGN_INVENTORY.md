@@ -1,6 +1,21 @@
 # Project HQ frontend inventory
 
-This inventory describes the functional audit candidate. The main UI is a Next.js App Router client application in `apps/web/app`. Keycloak serves its own pages. The current frontend has two global stylesheets and uses native HTML controls alongside React components.
+This inventory describes the verified `v0.6.0-feature-complete` baseline at `ab67e7ed5f012839cc08690151f002279f0078ec`. The main UI is a Next.js App Router client application in `apps/web/app`. Keycloak serves its own pages. The current frontend has two global stylesheets and uses native HTML controls alongside React components. [Redesign proposal](UI_REDESIGN_PLAN.md)
+
+## Baseline screenshots
+
+Captured on 17 December 2026 in headless Edge, using the local disposable audit stack and the synthetic Community bike-share demo. Desktop captures are 1440 × 1000 and mobile captures are 360 × 800. These are viewport captures. Copilot preset and briefing images show the genuine no-model state in this screenshot environment. Earlier user-reported live acceptance is recorded separately. [Build evidence](BUILD_STATUS.md)
+
+| Surface | Desktop | Mobile |
+| --- | --- | --- |
+| Project HQ entry | `ui-baseline/desktop-entry.jpg` | `ui-baseline/mobile-entry.jpg` |
+| Keycloak | `ui-baseline/desktop-keycloak-sign-in.jpg`, `ui-baseline/desktop-keycloak-register.jpg` | `ui-baseline/mobile-keycloak-sign-in.jpg` |
+| Shell and dashboard | `ui-baseline/desktop-dashboard.jpg` | `ui-baseline/mobile-dashboard.jpg`, `ui-baseline/mobile-navigation.jpg`, `ui-baseline/mobile-quick-actions.jpg` |
+| Projects | `ui-baseline/desktop-projects.jpg`, `ui-baseline/desktop-project-overview.jpg`, `ui-baseline/desktop-project-plan.jpg` | `ui-baseline/mobile-project-overview.jpg` |
+| Tasks | `ui-baseline/desktop-kanban.jpg`, `ui-baseline/desktop-my-tasks.jpg` | `ui-baseline/mobile-kanban.jpg`, `ui-baseline/mobile-my-tasks.jpg` |
+| Schedule | `ui-baseline/desktop-calendar.jpg`, `ui-baseline/desktop-timeline.jpg` | `ui-baseline/mobile-calendar-agenda.jpg` |
+| Copilot and briefings | `ui-baseline/desktop-copilot.jpg`, `ui-baseline/desktop-copilot-import.jpg`, `ui-baseline/desktop-briefing.jpg` | `ui-baseline/mobile-copilot.jpg` |
+| Knowledge and settings | `ui-baseline/desktop-knowledge.jpg`, `ui-baseline/desktop-settings.jpg` | `ui-baseline/mobile-knowledge.jpg`, `ui-baseline/mobile-settings.jpg` |
 
 ## Routes and entry points
 
@@ -47,6 +62,10 @@ Primary navigation is Overview, Projects, Tasks, My Tasks, Knowledge, Copilot an
 | Records and search | `record-editor.tsx`, `knowledge-hub.tsx`, `markdown-preview.tsx`, `search-results.tsx`, `command-palette.tsx`. Shared record form and dialog, knowledge cards/details, attachment lists, safe Markdown preview, scoped search results and command dialog. |
 | AI | `copilot.tsx`, `copilot-chat.tsx`, `copilot-models.tsx`, `copilot-proposal.tsx`, `text-import.tsx`, `project-plan.tsx`, `ai-settings.tsx`. Model picker, history/transcript, reply actions, privacy consent, generation feedback, editable approval controls, imports and credential settings. |
 
+## Current frontend dependencies
+
+The runtime manifest lists Next.js 16.5.1, React 19.3.1, and React DOM 19.3.1. Development dependencies include TypeScript, ESLint 9, the matching Next.js ESLint config, and Node/React type packages. There is no Tailwind, shadcn/ui, Lucide, Motion, Recharts, icon/font package, charting package, component framework, or runtime Markdown dependency. The lockfile and Next.js configuration remain part of the baseline. The Keycloak sandbox uses a separate pinned Keycloak 26.8.2 image.
+
 ## Styles, typography, branding, and authentication theme
 
 - `globals.css` defines the legacy visual base, layout primitives, buttons, form fields, tables, panels, cards, status tags, board, and dialogs. `workspace-ui.css` is loaded second and adds the current shell, responsive behavior, accessibility focus rules, and feature styles. Some inline styles in `page.tsx` still handle grid spans, row borders, and spacing.
@@ -56,12 +75,14 @@ Primary navigation is Overview, Projects, Tasks, My Tasks, Knowledge, Copilot an
 
 ## Responsive layouts and states
 
-- The desktop shell has a 210px sidebar with multi-column panels and project cards. At widths around 900px it tightens shell spacing and grids. At 760px and below the sidebar becomes a toggled Menu, the header wraps, and grids flow to one column. Project tabs wrap. The board has a scoped horizontal scroll region and earlier/later controls. Wide record tables use an overflow container. At 600px and below the calendar uses the agenda as the primary surface. Dialogs cap their height and scroll on narrow screens.
+- The desktop shell has a 210px sidebar with multi-column panels and project cards. At widths around 900px it tightens shell spacing and grids. At 760px and below the sidebar becomes an inline toggled Menu, the header wraps, and grids flow to one column. Project tabs display in three columns. The desktop board has a scoped horizontal scroll region and earlier/later controls when needed. The mobile board stacks populated columns and groups empty statuses in a disclosure. Wide record tables use an overflow container. At 600px and below the calendar uses the agenda as the primary surface. Dialogs cap their height and scroll on narrow screens.
 - Identity and workspace lists have loading, unavailable, signed-out, sign-in failed, and empty-workspace states. The workspace body and project detail have scoped loading and retry results. Lists, task buckets, boards, calendar, timeline, search and knowledge filters have distinct empty states.
 - Shared edits report pending, saved and failed states. Native confirms are used for several deletes and the record editor offers an unsaved-changes choice. Copilot and planning show provider availability, consent, generation progress, returned content, provider errors, draft review, and approval/discard feedback. Export/download/copy controls report their outcome where handled by the app.
 
 ## Inconsistencies and accessibility review targets
 
 - The shell uses secondary tabs in several places, while related flows also use native details, dialog headers, inline sections and browser confirms. Primary vs secondary action styling, text size, record density, margins and error presentation vary between modules. The same workspace appears through the global task board, project task list, My Tasks and Search with different record representations.
+- In the captured mobile shell, the workspace name is clipped in the select. Opening Menu shifts the content down by the full navigation list. Before the first task or project, the branding, search, demo notice and filters occupy much of the first screen. Desktop gives portfolio metrics and cards more room, while small metadata and mixed glyphs make the hierarchy less distinct. Keycloak's stock dark backdrop and blue action differ visibly from the workspace's light sage styling. The no-model Copilot panel gives an owner the same generic instruction to ask an owner. These are redesign review targets. `ui-baseline/mobile-navigation.jpg` · `ui-baseline/desktop-dashboard.jpg` · `ui-baseline/desktop-keycloak-sign-in.jpg` · `ui-baseline/desktop-copilot.jpg`
+- The captured views fit their viewport width in the browser measurements. This check covered the sampled states and widths. Text zoom, longer variable labels, and assistive technology still need dedicated checks.
 - Existing affordances include a focus-visible outline, skip link, native modal focus handling, Escape and focus return in Quick actions, labelled fields, semantic buttons, live status and alert regions, date labels, and reduced-motion styling. Earlier checks covered desktop keyboard behavior and narrow 360 × 800 workflows.
 - Review headings, focus order and announcement on history/view changes, after saving, and after dismissing non-native menus. Check button target sizes, text and status-chip contrast, text resizing, long titles, modal scrolling, calendar tab stops, and table/board overflow using keyboard and assistive technology. Several navigation surfaces use buttons with `aria-current`; test their announcements and landmarks. Browser confirms offer limited contextual UI. Keycloak and framework error screens require their own checks. No full screen-reader, zoom, or WCAG conformance assessment was performed in this audit.

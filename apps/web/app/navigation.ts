@@ -1,6 +1,6 @@
 import type { View } from "./app-shell";
 
-export const projectTabs = ["Overview", "Tasks", "Schedule", "Milestones", "Report", "Briefing", "Research", "Decisions"] as const;
+export const projectTabs = ["Overview", "Tasks", "Milestones", "Schedule", "Timeline", "Research", "Decisions", "Activity", "Report", "Briefing", "Copilot"] as const;
 export type ProjectTab = typeof projectTabs[number];
 
 export type Destination = {
@@ -10,7 +10,7 @@ export type Destination = {
   tab: ProjectTab;
 };
 
-const views: View[] = ["dashboard", "projects", "tasks", "my-tasks", "ideas", "research", "decisions", "milestones", "ai", "copilot", "activity", "settings"];
+const views: View[] = ["dashboard", "projects", "tasks", "my-tasks", "calendar", "timeline", "library", "ideas", "research", "decisions", "milestones", "ai", "copilot", "briefing", "activity", "settings", "account", "ai-settings", "create"];
 
 export function readDestination(): Destination {
   const params = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);

@@ -1,5 +1,15 @@
 node_modules/
 .next/
+/apps/web/out/
+/apps/web/next-env.d.ts
+/.vercel/
+/apps/web/.vercel/
+/docs/auth-review/
+/docs/core-review/
+/docs/landing-review/
+/docs/ui-baseline/
+/docs/portfolio-review/*
+!/docs/portfolio-review/README.md
 .env
 .env.local
 .venv/
@@ -13,6 +23,7 @@ __pycache__/
 .env.*
 !.env.example
 *.tsbuildinfo
+/design-reference/
 
 # Local private keys and credential containers
 *.key

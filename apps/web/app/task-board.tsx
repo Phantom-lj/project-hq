@@ -126,7 +126,8 @@ export function TaskBoard({ tasks, projectName, onAdd, onEdit, onMove, onDelete 
           const standardStatus = isTaskStatus(label) ? label : undefined;
           const target = standardStatus ? nextStatus[standardStatus] : undefined;
           return (
-            <section className={`kanban-col ${!status && !items.length ? "task-board-empty-column" : ""}`} key={label} aria-label={label}>
+            <section className={`kanban-col ${!status && !items.length ? "task-board-empty-column" : ""}`}
+              key={label} aria-label={label} data-status={label}>
               <h2 className="kanban-title">{label}<span className="countpill">{items.length}</span></h2>
               {items.map((task) => (
                 <article className="taskcard" key={task.id} data-task-id={task.id}>

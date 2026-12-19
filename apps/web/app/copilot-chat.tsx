@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { aiProviderLabels } from "./ai-settings";
-import { ModelPicker, providerLabel, readCopilot, useCopilotModels, type Mode, type Provider, type Requester } from "./copilot-models";
+import { copilotProviderLabels, isExternalProvider, ModelPicker, providerLabel, readCopilot, useCopilotModels, type Mode, type Provider, type Requester } from "./copilot-models";
 import { CopilotProposal, type Draft } from "./copilot-proposal";
 import type { Project } from "./project-list";
+import { WorkspaceIcon } from "./workspace-ui";
 
 type Thread = {
   id: string; provider: Provider; updated_at: string; title: string | null;
@@ -29,16 +29,17 @@ export function CopilotChat({ api, projects, request, canEdit }: {
   const [project, setProject] = useState("");
   const selected = projects.find((item) => item.id === project) ?? (projects.length === 1 ? projects[0] : undefined);
   if (!projects.length) return <section className="empty"><h2>No projects to discuss</h2><p>Create a project to use chat.</p></section>;
-  return <section className="panel stack copilot-chat">
-    <label className="field">Project
+  return <section className="stack copilot-chat">
+    <label className="field ws-project-filter">Project
       <select value={selected?.id ?? ""} onChange={(event) => setProject(event.target.value)}>
         <option value="">Choose a project</option>
         {projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select>
     </label>
-    {selected && <ProjectConversation key={selected.id}
+    {selected ? <ProjectConversation key={selected.id}
       url={`${api}/api/copilot/chat/projects/${encodeURIComponent(selected.id)}/threads`}
-      request={request} api={api} project={selected} projects={projects} canEdit={canEdit} />}
+      request={request} api={api} project={selected} projects={projects} canEdit={canEdit} />
+      : <section className="ws-card ws-empty"><h2>Choose a project</h2><p>Copilot uses records from the project you select.</p></section>}
   </section>;
 }
 
@@ -64,7 +65,7 @@ function ProjectConversation({ url, request, api, project, projects, canEdit }: 
   const current = conversation?.id === selected ? conversation : undefined;
   const selectedThread = threads?.find((thread) => thread.id === selected);
   const activeProvider = selectedThread?.provider ?? choice?.provider ?? "ollama";
-  const external = activeProvider !== "ollama";
+  const external = isExternalProvider(activeProvider);
   const available = selectedThread?.mode === "managed"
     ? models.choices.some((entry) => entry.managedId === selectedThread.managed_model_id
       && entry.provider === activeProvider && entry.model === selectedThread.managed_model)
@@ -179,7 +180,15 @@ function ProjectConversation({ url, request, api, project, projects, canEdit }: 
   }
 
   if (!threads) return error ? <p role="alert" className="notice hq-error">{error}</p> : <p role="status">Opening conversation history…</p>;
-  return <>
+  return <div className="ws-chat-layout">
+    <aside className="ws-card stack ws-chat-history" aria-label="Conversation controls">
+    <h2>Conversations</h2>
+    <label className="field">Conversation
+      <select value={selected} onChange={(event) => selectThread(event.target.value)} disabled={busy}>
+        <option value="">New conversation</option>
+        {threads.map((thread) => <option value={thread.id} key={thread.id}>{threadLabel(thread)}</option>)}
+      </select>
+    </label>
     {threads.length > 0 && <form className="stack" onSubmit={findConversations}>
       <label className="field">Search conversations
         <input value={search} maxLength={120} onChange={(event) => setSearch(event.target.value)} />
@@ -196,12 +205,6 @@ function ProjectConversation({ url, request, api, project, projects, canEdit }: 
           disabled={busy} onClick={() => selectThread(thread.id)}>{threadLabel(thread)}</button>)}
       </div>}
     </form>}
-    <label className="field">Conversation
-      <select value={selected} onChange={(event) => selectThread(event.target.value)} disabled={busy}>
-        <option value="">New conversation</option>
-        {threads.map((thread) => <option value={thread.id} key={thread.id}>{threadLabel(thread)}</option>)}
-      </select>
-    </label>
     {selected && <div className="pillrow">
       <button type="button" className="btn" disabled={busy} onClick={() => selectThread("")}>New conversation</button>
       <button type="button" className="btn" disabled={busy} onClick={() => { setError(""); setReload(reload + 1); }}>Reload conversation</button>
@@ -224,17 +227,24 @@ function ProjectConversation({ url, request, api, project, projects, canEdit }: 
         <button type="button" className="btn" disabled={busy} onClick={() => setConfirmDelete(false)}>Keep conversation</button>
       </div>
     </div>}
+    </aside>
+    <section className="ws-card stack ws-chat-main" aria-label="Project conversation" aria-busy={busy}>
+    <div className="ws-chat-heading"><span className="ws-project-mark"><WorkspaceIcon name="ai" /></span>
+      <div><h2>{selectedThread?.title || "What should we work on?"}</h2><span className="muted small">{project.name}</span></div>
+    </div>
     {!selected && choice && <ModelPicker choices={models.choices} choice={choice} disabled={busy}
       onChange={(key) => { models.setKey(key); setConsent(false); }} />}
     {selectedThread && <p className="muted small">{providerLabel(activeProvider, selectedThread.mode)}
       {selectedThread.managed_model && ` · ${selectedThread.managed_model}`}.
-      {" "}Start a new conversation to change access mode or model.</p>}
-    {!external && available && <p className="muted small">Ollama runs on this Project HQ installation.</p>}
-    <p className="muted small">History is private to your account and project. Answers use selected project records and up to three recent exchanges.</p>
+      {activeProvider !== "simulation" && " Start a new conversation to change access mode or model."}</p>}
+    {activeProvider === "ollama" && available && <p className="muted small">Ollama runs on this Project HQ installation.</p>}
+    <p className="muted small">{activeProvider === "simulation"
+      ? "The simulator uses this demo project’s records. Conversation history stays in this browser."
+      : "History is private to your account and project. Answers use selected project records and up to three recent exchanges."}</p>
     {turns.length > 0 && <ol className="copilot-transcript" aria-label="Conversation history">
       {turns.map((turn) => <li key={`${current?.id}-${turn.number}`}>
-        <strong>You</strong><p>{turn.question}</p>
-        <strong>{turn.regenerated_from ? "Copilot · Regenerated response" : "Copilot · AI response"}</strong>
+        <div className="ws-chat-question"><strong>You</strong><p>{turn.question}</p></div>
+        <strong>{activeProvider === "simulation" ? "Copilot · Simulated response" : turn.regenerated_from ? "Copilot · Regenerated response" : "Copilot · AI response"}</strong>
         {turn.model && <span className="muted small"> · {turn.model}</span>}
         <p className="chatbubble">{turn.answer}</p>
         {current && <ReplyActions turn={turn} canEdit={canEdit} busy={busy}
@@ -252,20 +262,21 @@ function ProjectConversation({ url, request, api, project, projects, canEdit }: 
       : !available ? <p role="status">{models.unavailable ? "Could not check all model choices." : "This AI model is unavailable."} Saved conversations can still be read.</p>
       : selected && !current ? <p role="status">Loading conversation…</p>
       : turns.length >= 50 ? <p role="status">This conversation is full. Start a new conversation to continue.</p>
-      : <form className="stack" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+      : <form className="stack ws-chat-composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
         <label className="field">Your question
-          <textarea maxLength={1600} rows={3} value={question} disabled={busy}
+          <textarea placeholder="Ask about this project…" maxLength={1600} rows={3} value={question} disabled={busy}
             onChange={(event) => { setQuestion(event.target.value); setConsent(false); }} />
         </label>
-        {external && <label><input type="checkbox" checked={consent} disabled={busy}
-          onChange={(event) => setConsent(event.target.checked)} /> Send the question, selected project records, and up to three recent exchanges to {aiProviderLabels[activeProvider]} for external processing.</label>}
+        {external && <label className="ws-consent"><input type="checkbox" checked={consent} disabled={busy}
+          onChange={(event) => setConsent(event.target.checked)} /> Send the question, selected project records, and up to three recent exchanges to {copilotProviderLabels[activeProvider]} for external processing.</label>}
         <div className="pillrow">
-          <button className="btn primary" disabled={!question.trim() || busy || (external && !consent)}>Send question</button>
+          <button className="btn primary" disabled={!question.trim() || busy || (external && !consent)}>{busy ? "Working…" : "Send question"}</button>
           {turns.length > 0 && <button type="button" className="btn" disabled={Boolean(question.trim()) || busy || (external && !consent)}
             onClick={() => void send(true)}>Regenerate last response</button>}
         </div>
       </form>}
-  </>;
+    </section>
+  </div>;
 }
 
 function ReplyActions({ turn, canEdit, busy, request, url, onSaved }: {

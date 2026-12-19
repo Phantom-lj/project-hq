@@ -17,8 +17,8 @@ export function TextImport({ api, projects, request }: { api: string; projects: 
   const [projectId, setProjectId] = useState("");
   const selected = projects.find((item) => item.id === projectId) ?? (projects.length === 1 ? projects[0] : undefined);
   if (!projects.length) return <section className="empty"><h2>No projects to import into</h2><p>Create a project first.</p></section>;
-  return <section className="panel stack copilot-chat">
-    <h2>Import text</h2>
+  return <section className="ws-card stack ws-import">
+    <h2>Import text or Markdown</h2>
     <p className="muted">Paste plain text or Markdown. Save it as a Research record first, then decide whether to draft additional records.</p>
     <label className="field">Import project
       <select value={selected?.id ?? ""} onChange={(event) => setProjectId(event.target.value)}>
@@ -105,7 +105,7 @@ function ProjectImports({ api, projects, request, project }: { api: string; proj
         <textarea rows={8} value={content} required maxLength={16_000} onChange={(event) => setContent(event.target.value)} />
       </label>
       <p className="muted small">{bytes.toLocaleString()} / 16,000 bytes. Saving uses no AI.</p>
-      <div><button className="btn primary" disabled={busy || !title.trim() || !content.trim() || bytes > 16_000}>Save original</button></div>
+      <div><button className="btn primary" disabled={busy || !title.trim() || !content.trim() || bytes > 16_000}>{busy ? "Saving…" : "Save original"}</button></div>
     </form>}
     {error && <p role="alert" className="notice hq-error">{error}</p>}
     {saved && <>

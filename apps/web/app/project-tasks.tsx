@@ -8,21 +8,22 @@ type ProjectTask = Task & {
   dependency_titles?: string[];
 };
 
-export function ProjectTasks({ tasks, canEdit, onAdd, onEdit, onStart }: {
+export function ProjectTasks({ tasks, canEdit, onAdd, onEdit, onStart, onComplete }: {
   tasks: ProjectTask[];
   canEdit: boolean;
   onAdd: () => void;
   onEdit: (task: ProjectTask) => void;
   onStart: (task: ProjectTask) => Promise<void>;
+  onComplete: (task: ProjectTask) => Promise<void>;
 }) {
   const [starting, setStarting] = useState<string>();
   const [error, setError] = useState("");
 
-  async function startTask(task: ProjectTask) {
+  async function changeStatus(task: ProjectTask, action: (task: ProjectTask) => Promise<void>) {
     setStarting(task.id);
     setError("");
     try {
-      await onStart(task);
+      await action(task);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not move the task.");
     } finally {
@@ -56,8 +57,11 @@ export function ProjectTasks({ tasks, canEdit, onAdd, onEdit, onStart }: {
             <div className="project-task-actions">
               {canEdit && (task.status === "Backlog" || task.status === "Todo") && (
                 <button className="btn primary" disabled={Boolean(starting)} aria-label={`Move ${task.title} to In Progress`}
-                  onClick={() => void startTask(task)}>{starting === task.id ? "Moving task…" : "Move to In Progress"}</button>
+                  onClick={() => void changeStatus(task, onStart)}>Move to In Progress</button>
               )}
+              {canEdit && !["done", "completed"].includes(task.status.trim().toLowerCase()) &&
+                <button className="btn" disabled={Boolean(starting)} aria-label={`Mark ${task.title} done`}
+                  onClick={() => void changeStatus(task, onComplete)}>{starting === task.id ? "Saving…" : "Mark done"}</button>}
               <button className="btn" aria-label={`${canEdit ? "Edit" : "View"} ${task.title}`} onClick={() => onEdit(task)}>
                 {canEdit ? "Edit" : "View"}
               </button>

@@ -1,9 +1,8 @@
 import { useState, type FormEvent } from "react";
 import type { Project } from "./project-list";
-import { aiProviderLabels } from "./ai-settings";
 import { CopilotChat } from "./copilot-chat";
 import { TextImport } from "./text-import";
-import { ModelPicker, useCopilotModels } from "./copilot-models";
+import { copilotProviderLabels, isExternalProvider, ModelPicker, useCopilotModels } from "./copilot-models";
 import { localCalendarDate } from "./calendar-date";
 
 const prompts = [
@@ -27,13 +26,14 @@ type CopilotProps = {
   canEdit: boolean;
 };
 
-export function Copilot(props: CopilotProps) {
+export function Copilot(props: CopilotProps & { onBriefing?: () => void }) {
   const [mode, setMode] = useState<"chat" | "presets" | "import">("chat");
   return <div className="stack">
     <nav className="hq-subnav" aria-label="Copilot mode">
       <button className="workspace-tab" aria-current={mode === "chat" ? "page" : undefined} onClick={() => setMode("chat")}>Chat</button>
       <button className="workspace-tab" aria-current={mode === "presets" ? "page" : undefined} onClick={() => setMode("presets")}>Presets</button>
       {props.canEdit && <button className="workspace-tab" aria-current={mode === "import" ? "page" : undefined} onClick={() => setMode("import")}>Import</button>}
+      {props.onBriefing && <button className="workspace-tab" onClick={props.onBriefing}>Daily briefing</button>}
     </nav>
     {mode === "chat" && <CopilotChat {...props} />}
     {mode === "presets" && <CopilotPresets {...props} />}
@@ -54,12 +54,12 @@ function CopilotPresets({ api, projects, request, intelligenceOnly = false, asOf
   const { choice } = models;
   const [consent, setConsent] = useState(false);
   const [project, setProject] = useState("");
-  const [intent, setIntent] = useState<Intent>(intelligenceOnly ? "briefing" : "summary");
+  const [intent, setIntent] = useState<Intent>(intelligenceOnly ? "daily_briefing" : "summary");
   const [result, setResult] = useState<Answer>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const projectId = projects.some((item) => item.id === project) ? project : projects.length === 1 ? projects[0].id : "";
-  const external = choice && choice.provider !== "ollama";
+  const external = choice && isExternalProvider(choice.provider);
   const intelligence = intelligencePrompts.includes(intent);
 
   async function ask(event: FormEvent<HTMLFormElement>) {
@@ -129,22 +129,22 @@ function CopilotPresets({ api, projects, request, intelligenceOnly = false, asOf
         <ModelPicker choices={models.choices} choice={choice} disabled={busy} onChange={(key) => {
           models.setKey(key); setConsent(false); setResult(undefined); setError("");
         }} />
-        {external && <label>
+        {external && <label className="ws-consent">
           <input type="checkbox" checked={consent} disabled={busy} onChange={(event) => setConsent(event.target.checked)} />
           {" "}{intelligence
-            ? `Send selected project details, tasks, milestones, and calculated metrics to ${aiProviderLabels[choice.provider]} for this request`
-            : `Send the selected project context to ${aiProviderLabels[choice.provider]} for this request`}
+            ? `Send selected project details, tasks, milestones, and calculated metrics to ${copilotProviderLabels[choice.provider]} for this request`
+            : `Send the selected project context to ${copilotProviderLabels[choice.provider]} for this request`}
         </label>}
-        <button className="btn primary" disabled={!projectId || busy || Boolean(external && !consent)} type="submit">Ask Copilot</button>
+        <button className="btn primary" disabled={!projectId || busy || Boolean(external && !consent)} type="submit">{busy ? "Generating…" : "Ask Copilot"}</button>
       </form>
-      <section className="panel" aria-label="Copilot response" aria-busy={busy}>
+      <section className="panel ws-copilot-answer" aria-label="Copilot response" aria-busy={busy}>
         <h2>Response</h2>
-        {busy && <p role="status">{`Generating an answer with ${aiProviderLabels[choice.provider]}…`}</p>}
+        {busy && <p role="status">{`Generating an answer with ${copilotProviderLabels[choice.provider]}…`}</p>}
         {error && <p className="notice hq-error" role="alert">{error}</p>}
         {result ? <div>
           <h3>{intelligence ? "Calculated from project records" : "Recorded facts"}</h3>
           <ul>{result.facts.map((fact, index) => <li key={index}>{fact}</li>)}</ul>
-          <h3>{intelligence ? "AI-generated recommendations" : "AI response"}</h3>
+          <h3>{choice.provider === "simulation" ? "Simulated recommendations" : intelligence ? "AI-generated recommendations" : "AI response"}</h3>
           <div className="chatbubble" role="status">{result.answer}</div>
           <p className="muted small">Review AI suggestions before using them.</p>
           <details>

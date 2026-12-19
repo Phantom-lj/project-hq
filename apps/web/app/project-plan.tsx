@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ModelPicker, readCopilot, useCopilotModels, type Requester } from "./copilot-models";
+import { isExternalProvider, ModelPicker, readCopilot, useCopilotModels, type Requester } from "./copilot-models";
 
 type Item = { kind: "task" | "milestone" | "research" | "idea" | "decision"; title: string; details: string };
 type Draft = { id: string; source: string; project: { title: string; details: string }; items: Item[] };
 const limits = { task: 220, milestone: 220, research: 260, idea: 220, decision: 240 };
 
-export function ProjectPlan({ api, request, onClose, onCreated }: {
+export function ProjectPlan({ api, request, initialFocus, onClose, onCreated }: {
   api: string; request: Requester; onClose: () => void; onCreated: (id: string) => void;
+  initialFocus: "choose" | "ai" | "templates";
 }) {
   const base = `${api}/api/project-plans`;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -20,17 +21,18 @@ export function ProjectPlan({ api, request, onClose, onCreated }: {
   const [error, setError] = useState("");
   const models = useCopilotModels(api, request);
   const { choice } = models;
-  const external = choice && choice.provider !== "ollama";
+  const external = choice && isExternalProvider(choice.provider);
 
   useEffect(() => {
     const element = dialog.current;
     const trigger = document.activeElement;
     element?.showModal();
+    if (initialFocus !== "choose") element?.querySelector<HTMLElement>(`[data-plan-focus="${initialFocus}"]`)?.focus();
     return () => {
       element?.close();
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
     };
-  }, []);
+  }, [initialFocus]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -141,18 +143,20 @@ export function ProjectPlan({ api, request, onClose, onCreated }: {
         </div>
       </form> : <>
         <p>Describe your project for Copilot or start from a reusable template.</p>
-        {templates.length > 0 && <section className="stack"><h3>Templates</h3>
+        {(templates.length > 0 || initialFocus === "templates") && <section className="stack">
+          <h3 tabIndex={-1} data-plan-focus="templates">Templates</h3>
           <div className="portfolio-actions">{templates.map((item) => <button type="button" className="btn"
             key={item.id} disabled={busy} onClick={() => void submit("/drafts", "POST", { template_id: item.id })}>{item.title}</button>)}</div>
         </section>}
-        <form className="stack" onSubmit={generate}>
+        <form className="stack" onSubmit={generate} tabIndex={-1} data-plan-focus="ai" aria-label="Generate a project plan">
           <label className="field">Describe your project<textarea required maxLength={1600} value={description}
             placeholder="Include the goal, constraints, and what a successful outcome looks like."
-            disabled={busy || !choice} onChange={(event) => setDescription(event.target.value)} /></label>
+            disabled={busy || !choice} onChange={(event) => { setDescription(event.target.value); setConsent(false); }} /></label>
           {models.loading && <p role="status">Checking AI availability…</p>}
           {choice ? <>
             <ModelPicker choice={choice} choices={models.choices} disabled={busy}
               onChange={(key) => { models.setKey(key); setConsent(false); }} />
+            {choice.provider === "simulation" && <p className="muted small">This simulator drafts a plan from your description in the browser.</p>}
             {external && <label><input type="checkbox" checked={consent} disabled={busy}
               onChange={(event) => setConsent(event.target.checked)} /> Send this description to the selected external provider.</label>}
             <button className="btn primary" disabled={busy || !description.trim() || Boolean(external && !consent)} type="submit">

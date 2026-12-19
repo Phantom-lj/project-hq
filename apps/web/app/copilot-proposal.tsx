@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { aiProviderLabels } from "./ai-settings";
+import { copilotProviderLabels, isExternalProvider, type Provider } from "./copilot-models";
 import type { Project } from "./project-list";
 
 const kinds = {
@@ -18,7 +18,7 @@ export type Draft = {
 
 export function CopilotProposal({ url, api, sourceProjectId, projects, provider, request, source = "reply", initialDraft, excludedId, managedId, onDraft }: {
   url: string; api: string; sourceProjectId: string; projects: Project[];
-  provider: keyof typeof aiProviderLabels;
+  provider: Provider;
   request: (url: string, init?: RequestInit) => Promise<Response>;
   source?: "reply" | "import";
   initialDraft?: Draft;
@@ -33,10 +33,10 @@ export function CopilotProposal({ url, api, sourceProjectId, projects, provider,
   const [targets, setTargets] = useState<Record<string, Target[]>>();
   const [version, setVersion] = useState(0);
   const [consent, setConsent] = useState(false);
-  const [showConsent, setShowConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const reviewing = draft?.status === "draft";
+  const external = isExternalProvider(provider);
 
   useEffect(() => {
     if (!reviewing) return;
@@ -72,10 +72,7 @@ export function CopilotProposal({ url, api, sourceProjectId, projects, provider,
   }
 
   async function generate() {
-    if (provider !== "ollama" && !consent) {
-      setShowConsent(true);
-      return;
-    }
+    if (busy || (external && !consent)) return;
     setConsent(false);
     const result = await update("", "POST", source === "import"
       ? { allow_external: consent, ...(managedId ? { managed_model_id: managedId } : { provider }) }
@@ -103,11 +100,11 @@ export function CopilotProposal({ url, api, sourceProjectId, projects, provider,
     });
   }
 
-  return <section className="stack proposal-preview" aria-label="Record proposal">
+  return <section className="stack proposal-preview ws-proposal" aria-label="Record proposal">
     {!draft && <>
-      {showConsent && <label><input type="checkbox" checked={consent} disabled={busy}
-        onChange={(event) => setConsent(event.target.checked)} /> Send this {source === "import" ? "imported text" : "reply"} to {aiProviderLabels[provider]} to draft records.</label>}
-      <div><button type="button" className="btn" disabled={busy || (showConsent && !consent)} onClick={() => void generate()}>
+      {external && <label className="ws-consent"><input type="checkbox" checked={consent} disabled={busy}
+        onChange={(event) => setConsent(event.target.checked)} /> Send this {source === "import" ? "imported text" : "reply"} to {copilotProviderLabels[provider]} to draft records.</label>}
+      <div><button type="button" className="btn" disabled={busy || (external && !consent)} onClick={() => void generate()}>
         Draft record proposals
       </button></div>
     </>}

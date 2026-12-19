@@ -22,17 +22,21 @@ services:
         NEXT_PUBLIC_API_URL: http://localhost:8082
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
-    command: ["start-dev", "--import-realm"]
+    command: ["start-dev", "--import-realm", "--spi-theme--cache-themes=false", "--spi-theme--cache-templates=false", "--spi-theme--static-max-age=-1"]
     environment:
       KC_HOSTNAME: http://localhost:8081
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_BOOTSTRAP_ADMIN_USERNAME: local-admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set a local Keycloak administrator password}
+      PHQ_THEME_HOME: http://localhost:3080/
+      PHQ_THEME_SIGN_IN: http://localhost:8082/api/auth/login
     ports:
       - "127.0.0.1:8081:8080"
     volumes:
       - project_hq_keycloak_data:/opt/keycloak/data
       - ./infra/keycloak/project-hq-realm.json:/opt/keycloak/data/import/project-hq-realm.json:ro
+      - ./infra/keycloak/themes/project-hq:/opt/keycloak/themes/project-hq:ro
+      - ./apps/web/public/hq:/opt/keycloak/themes/project-hq/login/resources/hq:ro
     depends_on:
       - mailpit
   mailpit:

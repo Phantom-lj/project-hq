@@ -31,9 +31,11 @@ Wait until the [Keycloak discovery endpoint](http://localhost:8081/realms/projec
 
 The app listens on [localhost:3080](http://localhost:3080), Mailpit on [localhost:8025](http://localhost:8025), and workspace health on [localhost:8082/api/health](http://localhost:8082/api/health). Health requires a signed-in session and selected workspace. For managed AI and Ollama setup and the restart checklist, see the [final acceptance guide](FINAL_ACCEPTANCE.md).
 
+New sandboxes import the Project HQ login theme. To enable the theme in an already initialized local realm, restart the identity stack with the current Compose file, open the Keycloak Admin Console, select the **Project HQ** realm, and set **Realm settings → Themes → Login theme** to **project-hq**. This retains existing realm accounts and sessions. Theme caching is disabled in the local development Compose file so edits are visible during review. [Batch 02 screenshots and verification](UI_REDESIGN_PROGRESS.md)
+
 ## Try a disposable account
 
-1. Open [Project HQ](http://localhost:3080) and select **Continue to sign in**. On the Keycloak page, choose **Register** and enter a disposable address, such as `local-tester@example.test`.
+1. Open [Project HQ](http://localhost:3080). Choose **Get started** to open Keycloak registration, or **Sign in** for an existing account. Register with a disposable address, such as `local-tester@example.test`.
 2. Open [Mailpit](http://localhost:8025) and follow the verification link from the local message. Finish setting the test password if Keycloak prompts you. Open **Account** on the Project HQ page to see the verified email after sign-in.
 3. Refresh the page. The session should still be present. Select **Sign out** under **Account** and confirm the prompt on the Keycloak page if it appears.
 4. Start sign-in again, choose **Forgot password**, and follow the recovery link from Mailpit. Set a new disposable password and sign in again.

@@ -15,7 +15,13 @@ At each milestone, record the tests that ran, the results, and any remaining gap
 - **Priority 9 — Knowledge Hub.** Implemented the Research, Decisions, and Ideas libraries with Markdown preview, tags and filters, bookmarks, related records, restricted attachments, workspace search, and exports. Local verification passed and the user accepted the milestone. [Manual verification](KNOWLEDGE_HUB.md) · [Build evidence](BUILD_STATUS.md#priority-9--knowledge-hub)
 - **Priority 10 — Portfolio differentiators.** Implemented natural-language planning with explicit approval, editable project templates, quick actions for navigation and record creation, on-demand daily AI briefings, and an opt-in private demo workspace. The user reports that final manual acceptance for Priorities 6–10 passed, including live Gemini, OpenAI, and Ollama. [Manual verification](FINAL_ACCEPTANCE.md) · [Build evidence](BUILD_STATUS.md)
 
-The approved local checkpoint is `v0.6.0-feature-complete`. The earlier `v0.5.2-feature-complete` checkpoint remains available. The redesign scope and current frontend are documented in the [UI redesign inventory](UI_REDESIGN_INVENTORY.md). The visual overhaul awaits separate design guidance.
+The approved local functional checkpoint is `v0.6.0-feature-complete`. The earlier `v0.5.2-feature-complete` checkpoint remains available. The frontend audit and baseline screenshots document the starting point for the visual overhaul. [UI inventory and screenshots](UI_REDESIGN_INVENTORY.md) · [Redesign proposal](UI_REDESIGN_PLAN.md)
+
+The public landing page's initial desktop design is approved. The five-screen authentication and onboarding batch is ready for visual acceptance. [Landing page review](LANDING_PAGE_REVIEW.md) · [Batch 02 gallery and results](UI_REDESIGN_PROGRESS.md)
+
+Visual overhaul Batches 01–08 are implemented for local portfolio review. The full product backlog and production launch gates remain open. [Portfolio gallery and walkthrough](portfolio-review/README.md) · [Verification](BUILD_STATUS.md#complete-visual-overhaul--batches-0108)
+
+The static portfolio demo and publication checkpoint are prepared locally. Public repository publication and Vercel deployment remain pending. [Portfolio deployment](PORTFOLIO_DEPLOYMENT.md)
 
 After functional development, plan the visual overhaul with separate design guidance. Scope includes branding and logo, public landing page, customized authentication, design system, dashboard and project screens, Copilot, responsive layouts, and an interactive recruiter demonstration workspace.
 

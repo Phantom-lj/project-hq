@@ -1,3 +1,4 @@
+from collections import defaultdict
 from contextlib import asynccontextmanager
 import os
 from fastapi import APIRouter, FastAPI, Depends, HTTPException, Query, Request
@@ -114,20 +115,45 @@ def health(db: Session = Depends(get_data_db)):
     }}
 
 @data_api.get("/api/overview")
-def overview(db: Session = Depends(get_data_db)):
-    projects = db.scalars(owned_select(db, Project)).all()
+def overview(as_of: str | None = Query(None, max_length=10), db: Session = Depends(get_data_db)):
+    day = parse_day(as_of) if as_of is not None else utc_day()
+    if day is None:
+        raise HTTPException(422, "Enter a valid snapshot date in YYYY-MM-DD format.")
+    projects = db.scalars(owned_select(db, Project).order_by(desc(Project.created_at), Project.id)).all()
     tasks = db.scalars(owned_select(db, Task)).all()
-    completion = portfolio_completion(db)
+    milestones = db.scalars(owned_select(db, Milestone).order_by(Milestone.due_date, Milestone.id)).all()
+    tasks_by_project, milestones_by_project = defaultdict(list), defaultdict(list)
+    for task in tasks:
+        tasks_by_project[task.project_id].append(task)
+    for milestone in milestones:
+        milestones_by_project[milestone.project_id].append(milestone)
+    project_items = []
+    for project in projects:
+        metrics = progress_metrics(project, tasks_by_project[project.id], milestones_by_project[project.id], day)
+        project_items.append({
+            **as_dict(project), "completion_percent": metrics["completion"]["percent"],
+            "completion": metrics["completion"], "health": metrics["health"],
+        })
+    open_tasks = [task for task in tasks if not is_complete(task.status)]
+    upcoming = [
+        as_dict(item) for item in milestones
+        if item.project_id and not is_complete(item.status)
+        and (due := parse_day(item.due_date)) is not None and due >= day
+    ]
     return {
         "projects_total": len(projects),
         "projects_active": sum(1 for p in projects if p.status.lower() == "active"),
         "projects_blocked": sum(1 for p in projects if p.status.lower() == "blocked"),
         "tasks_total": len(tasks),
-        "tasks_open": sum(1 for t in tasks if t.status.lower() not in ("done", "completed")),
-        "tasks_done": sum(1 for t in tasks if t.status.lower() in ("done", "completed")),
+        "tasks_open": len(open_tasks),
+        "tasks_done": len(tasks) - len(open_tasks),
+        "tasks_due_today": sum(parse_day(task.due_date) == day for task in open_tasks),
+        "tasks_overdue": sum((due := parse_day(task.due_date)) is not None and due < day for task in open_tasks),
+        "as_of": day.isoformat(),
         "ideas_inbox": db.scalar(owned_select(db, Idea, func.count()).where(Idea.status == "Inbox")) or 0,
         "research_total": db.scalar(owned_select(db, ResearchItem, func.count())) or 0,
-        "projects": [{**as_dict(p), "completion_percent": completion.get(p.id)} for p in projects],
+        "projects": project_items,
+        "upcoming_milestones": upcoming[:8],
         "recent_activity": [as_dict(a) for a in db.scalars(owned_select(db, Activity).order_by(desc(Activity.created_at)).limit(8)).all()]
     }
 

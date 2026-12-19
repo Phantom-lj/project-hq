@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import type { Project } from "./project-list";
 import { taskStatuses, type Task } from "./task-board";
 import { MarkdownField } from "./markdown-preview";
+import { WorkspaceIcon } from "./workspace-ui";
 
 export const configs:Record<string,{endpoint:string;title:string;fields:{name:string;label:string;type?:string;required?:boolean;full?:boolean;options?:string[]}[]}> = {
  projects:{endpoint:"projects",title:"Project",fields:[
@@ -85,12 +86,12 @@ export function RecordModal({ module, row, projects, tasks, readOnly, assignToMe
     const element = dialog.current;
     const trigger = document.activeElement;
     element?.showModal();
-    if (coreEditor && !readOnly) element?.querySelector<HTMLInputElement>("input[required]")?.focus();
+    if ((coreEditor || knowledgeEditor) && !readOnly) element?.querySelector<HTMLInputElement>("input[required]")?.focus();
     return () => {
       element?.close();
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
     };
-  }, [coreEditor, readOnly]);
+  }, [coreEditor, knowledgeEditor, readOnly]);
 
   useEffect(() => {
     if (confirmDiscard) keepButton.current?.focus();
@@ -179,13 +180,14 @@ export function RecordModal({ module, row, projects, tasks, readOnly, assignToMe
   }
 
   return (
-    <dialog ref={dialog} className={`modal hq-dialog ${coreEditor ? "hq-core-editor" : ""}`} aria-labelledby="record-title" onCancel={(event) => {
+    <dialog ref={dialog} className={`modal hq-dialog ${coreEditor || knowledgeEditor ? "hq-core-editor" : ""} ${module === "tasks" && row?.id ? "ws-task-drawer" : ""} ${knowledgeEditor ? "ws-knowledge-editor" : ""}`} aria-labelledby="record-title" onCancel={(event) => {
       event.preventDefault();
       if (confirmDiscard) setConfirmDiscard(false);
       else requestClose();
     }}>
       <header className="modalhead">
-        <h2 id="record-title">{title}</h2>
+        <div className="ws-editor-title"><span className="ws-project-mark"><WorkspaceIcon name={module === "tasks" ? "tasks" : knowledgeEditor ? "book" : "projects"} /></span>
+          <h2 id="record-title">{title}</h2></div>
         <button type="button" className="btn" aria-label="Close record" disabled={saving} onClick={() => requestClose()}>×</button>
       </header>
       <form className="editor-form" onSubmit={submit}>
@@ -201,6 +203,7 @@ export function RecordModal({ module, row, projects, tasks, readOnly, assignToMe
               {optionalFields.map(renderField)}
             </fieldset>
           </details>}
+          {/* eslint-disable-next-line react-hooks/refs -- The render prop passes requestClose to event handlers. */}
           {renderDetails?.(saving || confirmDiscard, requestClose)}
         </div>
         <footer>

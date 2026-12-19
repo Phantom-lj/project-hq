@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { Requester } from "./copilot-models";
 import type { SearchItem } from "./search-results";
+import { WorkspaceIcon } from "./workspace-ui";
 
 export type Command = { id: string; label: string; run: () => void };
 
@@ -71,9 +72,12 @@ export function CommandPalette({ api, request, shortcuts, onRecord, onClose }: {
       <button className="btn" type="button" onClick={onClose}>Close</button>
     </div>
     <div className="portfolio-body stack">
-      <label className="field">Find an action or record
-        <input ref={input} value={query} maxLength={100} onChange={(event) => setQuery(event.target.value)} />
-      </label>
+      <div className="ws-command-search">
+        <WorkspaceIcon name="search" />
+        <label className="field">Find an action or record
+          <input ref={input} value={query} maxLength={100} onChange={(event) => setQuery(event.target.value)} />
+        </label>
+      </div>
       {matches.map(({ id, label, run }) => <button type="button" data-command className="btn command-row" key={id}
         onClick={() => choose(run)}>{label}</button>)}
       {term.length >= 2 && !result && <p role="status">Searching workspace…</p>}

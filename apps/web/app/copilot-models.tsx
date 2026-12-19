@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { aiProviderLabels } from "./ai-settings";
 
-export type Provider = keyof typeof aiProviderLabels;
-export type Mode = "managed" | "custom" | "local";
+export const copilotProviderLabels = { ...aiProviderLabels, simulation: "Portfolio simulator" };
+export type Provider = keyof typeof copilotProviderLabels;
+export type Mode = "managed" | "custom" | "local" | "simulation";
+export const isExternalProvider = (provider: Provider) => provider === "openai" || provider === "gemini";
 export type Requester = (url: string, init?: RequestInit) => Promise<Response>;
 type ProviderOptions = { default_provider: Provider; models: Partial<Record<Provider, string>> };
 type ManagedModel = { id: string; provider: Exclude<Provider, "ollama">; model: string; label: string };
@@ -10,6 +12,7 @@ type ManagedCatalog = { default_model_id: string | null; items: ManagedModel[] }
 export type Choice = { key: string; title: string; provider: Provider; model: string; managedId?: string };
 
 export function providerLabel(provider: Provider, mode: Mode) {
+  if (provider === "simulation") return "Simulated AI";
   if (mode === "local") return aiProviderLabels.ollama;
   return `${mode === "managed" ? "Managed" : "BYOK"} · ${aiProviderLabels[provider]}`;
 }

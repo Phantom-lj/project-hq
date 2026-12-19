@@ -78,7 +78,7 @@ export function MyTasks({ tasks, projects, onAdd, onOpen, onDone }: {
         <p className="muted small">{buckets.filter(({ task }) => !complete(task)).length} open · {buckets.filter((row) => row.view === "Overdue").length} overdue</p>
         {onAdd && <button className="btn primary" onClick={onAdd}>Quick add task</button>}
       </div>
-      <div className="formgrid">
+      <div className="formgrid ws-task-filters">
         <label className="field">Search my tasks
           <input value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>

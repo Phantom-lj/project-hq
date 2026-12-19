@@ -11,14 +11,11 @@ export type ProjectMetrics = {
 };
 export type ScheduleEntry = {
   id: string; kind: "task" | "milestone" | "target"; title: string; date: string | null; status: string;
+  projectName?: string;
 };
 export type ProjectActivity = { id: string; summary: string; created_at: string };
 
 const kindLabels = { task: "Task", milestone: "Milestone", target: "Project target" };
-
-function completionLabel(metrics: ProjectMetrics) {
-  return metrics.completion.percent == null ? "No tasks yet" : `${metrics.completion.percent}% complete`;
-}
 
 function finished(entry: ScheduleEntry) {
   return ["done", "completed"].includes(entry.status.trim().toLowerCase());
@@ -31,10 +28,6 @@ export function ProjectOverview({ project, metrics, recent, entries, onTasks, on
   const upcoming = entries.filter((entry) => entry.date && entry.date >= metrics.as_of && !finished(entry)).slice(0, 5);
   return <>
     <section className="workspace-stats" aria-label="Calculated project metrics">
-      <div className="mini-stat"><span className="muted small">Task progress</span>
-        <strong>{completionLabel(metrics)}</strong>
-        <span className="small">{metrics.completion.done} of {metrics.completion.total} top-level tasks</span>
-      </div>
       <div className="mini-stat"><span className="muted small">Open tasks</span>
         <strong>{metrics.tasks.open}</strong><span className="small">{metrics.tasks.blocked} blocked · {metrics.tasks.overdue} overdue</span>
       </div>
@@ -76,7 +69,7 @@ export function ProjectOverview({ project, metrics, recent, entries, onTasks, on
 function EntryList({ entries, onOpen }: { entries: ScheduleEntry[]; onOpen?: (entry: ScheduleEntry) => void }) {
   return <ul className="intelligence-list">{entries.map((entry) => <li className="listline" key={`${entry.kind}:${entry.id}`}>
     <div>{onOpen ? <button type="button" className="tasktitle" onClick={() => onOpen(entry)}>{entry.title}</button> : <strong>{entry.title}</strong>}
-      <p className="muted small">{kindLabels[entry.kind]} · {entry.status}</p></div>
+      <p className="muted small">{[kindLabels[entry.kind], entry.projectName, entry.status].filter(Boolean).join(" · ")}</p></div>
     <span className="tag">{calendarDateLabel(entry.date)}</span>
   </li>)}</ul>;
 }
@@ -84,17 +77,21 @@ function EntryList({ entries, onOpen }: { entries: ScheduleEntry[]; onOpen?: (en
 const monthLabel = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric", timeZone: "UTC" });
 const week = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-export function ProjectSchedule({ entries, today, onOpen }: {
-  entries: ScheduleEntry[]; today: string; onOpen: (entry: ScheduleEntry) => void;
+export function ProjectSchedule({ entries, today, onOpen, initialMode = "calendar", onModeChange, scope = "Project" }: {
+  entries: ScheduleEntry[]; today: string; onOpen: (entry: ScheduleEntry) => void; initialMode?: "calendar" | "timeline";
+  onModeChange?: (mode: "calendar" | "timeline") => void;
+  scope?: string;
 }) {
-  const [mode, setMode] = useState<"calendar" | "timeline">("calendar");
+  const [localMode, setLocalMode] = useState(initialMode);
+  const mode = onModeChange ? initialMode : localMode;
+  const selectMode = onModeChange ?? setLocalMode;
   const [month, setMonth] = useState(today.slice(0, 7));
   const [selected, setSelected] = useState<string | null>(null);
   const monthStart = new Date(`${month}-01T00:00:00Z`);
   const monthEnd = new Date(monthStart);
   monthEnd.setUTCMonth(monthStart.getUTCMonth() + 1, 0);
   const dates = Array.from({ length: monthEnd.getUTCDate() }, (_, index) => `${month}-${String(index + 1).padStart(2, "0")}`);
-  const dated = entries.filter((entry) => entry.date);
+  const dated = entries.filter((entry) => entry.date).sort((first, second) => first.date!.localeCompare(second.date!));
   const undated = entries.filter((entry) => !entry.date);
   const monthEntries = dated.filter((entry) => entry.date?.startsWith(`${month}-`));
   const visible = selected ? monthEntries.filter((entry) => entry.date === selected) : monthEntries;
@@ -104,6 +101,15 @@ export function ProjectSchedule({ entries, today, onOpen }: {
     const day = dayEntries.get(entry.date) ?? [];
     day.push(entry);
     dayEntries.set(entry.date, day);
+  }
+  const timelineMonths = new Map<string, ScheduleEntry[]>();
+  if (mode === "timeline") {
+    for (const entry of dated) {
+      const key = entry.date!.slice(0, 7);
+      const group = timelineMonths.get(key) ?? [];
+      group.push(entry);
+      timelineMonths.set(key, group);
+    }
   }
 
   function moveMonth(offset: number) {
@@ -115,8 +121,8 @@ export function ProjectSchedule({ entries, today, onOpen }: {
 
   return <div className="stack">
     <nav className="hq-subnav" aria-label="Schedule views">
-      <button className="workspace-tab" aria-current={mode === "calendar" ? "page" : undefined} onClick={() => setMode("calendar")}>Calendar</button>
-      <button className="workspace-tab" aria-current={mode === "timeline" ? "page" : undefined} onClick={() => setMode("timeline")}>Timeline</button>
+      <button className="workspace-tab" aria-current={mode === "calendar" ? "page" : undefined} onClick={() => selectMode("calendar")}>Calendar</button>
+      <button className="workspace-tab" aria-current={mode === "timeline" ? "page" : undefined} onClick={() => selectMode("timeline")}>Timeline</button>
     </nav>
     {mode === "calendar" ? <section className="panel stack">
       <div className="rowbetween schedule-header">
@@ -136,7 +142,9 @@ export function ProjectSchedule({ entries, today, onOpen }: {
             aria-current={day === today ? "date" : undefined}
             aria-label={`${calendarDateLabel(day)}, ${events.length} scheduled`} key={day}
             onClick={() => setSelected(selected === day ? null : day)}>
-            <span>{Number(day.slice(-2))}</span>{events.length > 0 && <span className="small">{events.length} scheduled</span>}
+            <span>{Number(day.slice(-2))}</span>{events.length > 0 && <span className="ws-calendar-event">
+              <span>{events[0].title}</span>{events.length > 1 && <small>+{events.length - 1}</small>}
+            </span>}
           </button>;
         })}
       </div>
@@ -144,14 +152,21 @@ export function ProjectSchedule({ entries, today, onOpen }: {
         {selected && <button type="button" className="btn" onClick={() => setSelected(null)}>Show whole month</button>}</div>
       {visible.length ? <EntryList entries={visible} onOpen={onOpen} /> : <p className="muted">No scheduled items for this period.</p>}
     </section> : <section className="panel stack">
-      <h3>Project timeline</h3>
-      {dated.length ? <EntryList entries={dated} onOpen={onOpen} /> : <p className="muted">No dates recorded yet.</p>}
+      <h3>{scope} timeline</h3>
+      {dated.length ? <div className="ws-timeline">{[...timelineMonths].map(([key, group]) =>
+        <section className="ws-timeline-month" key={key}><h4>{monthLabel.format(new Date(`${key}-01T00:00:00Z`))}</h4>
+          <EntryList entries={group} onOpen={onOpen} /></section>
+      )}</div> : <p className="muted">No dates recorded yet.</p>}
     </section>}
     <section className="panel">
       <h3>Undated work</h3>
       {undated.length ? <EntryList entries={undated} onOpen={onOpen} /> : <p className="muted">No undated tasks or milestones.</p>}
     </section>
   </div>;
+}
+
+function completionLabel(metrics: ProjectMetrics) {
+  return metrics.completion.percent == null ? "No tasks yet" : `${metrics.completion.percent}% complete`;
 }
 
 export function ProjectReport({ project, metrics, entries }: {

@@ -107,7 +107,7 @@ export function KnowledgeLibrary({ api, kind, request, rows, projects, hasWorksp
       {error && <p role="alert">{error}</p>}
       <span className="muted small" role="status">{matching.length} matching records</span>
     </div>
-    {matching.length ? <ul className="panel intelligence-list">{matching.map((row) => <li key={row.id} className="listline knowledge-row">
+    {matching.length ? <ul className="ws-library-grid">{matching.map((row) => <li key={row.id} className="ws-card ws-note-card knowledge-row">
       <div>
         <button type="button" className="tasktitle" onClick={() => onOpen(row)}>{row.title}</button>
         <p className="muted small">{projects.find((item) => item.id === row.project_id)?.name ?? "No project"}
