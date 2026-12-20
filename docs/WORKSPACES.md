@@ -2,6 +2,15 @@
 
 Use the [local Keycloak sandbox](IDENTITY.md) with a separate PostgreSQL volume. Migration `0003` adds workspaces, memberships, and a workspace ID to project data. Existing records keep their values and remain unassigned. The single-user mode reads only unassigned rows. The signed-in workspace mode reads only records belonging to one authorized workspace.
 
+## Start work on a task
+
+1. Sign in. If you belong to one workspace, it opens automatically. If you belong to several, select the one you want. A new account can create its first workspace.
+2. From the empty overview, choose **Create project**. Save the project to open its **Tasks** tab.
+3. Choose **Add task**, enter a title, and save. Choose **Move to In Progress** next to the task.
+4. After reloading, open **Projects**, then the project and its **Tasks** tab, to see the saved status. On a narrow screen, start from **Menu → Projects**.
+
+The [local identity sandbox](IDENTITY.md) is enough to use this flow.
+
 ## Try two accounts
 
 1. Sign in with two disposable Keycloak accounts. Open a separate browser profile or sign out between accounts.

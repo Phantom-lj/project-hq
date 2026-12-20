@@ -192,7 +192,7 @@ def current_session(request: Request, db: Session = Depends(get_db)):
 
 
 @router.get("/login")
-def login(settings: IdentitySettings = Depends(require_identity)):
+def login(register: bool = False, settings: IdentitySettings = Depends(require_identity)):
     state = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(48)
@@ -206,6 +206,7 @@ def login(settings: IdentitySettings = Depends(require_identity)):
         "nonce": nonce,
         "code_challenge": challenge,
         "code_challenge_method": "S256",
+        **({"prompt": "create"} if register else {}),
     })
     response = redirect(f"{settings.provider_url('auth')}?{query}")
     response.set_cookie(

@@ -1,233 +1,572 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AppShell, knowledgeViews, type View } from "./app-shell";
+import { Copilot, ProjectBriefing } from "./copilot";
+import { CommandPalette, type Command } from "./command-palette";
+import { AISettings } from "./ai-settings";
+import { ProjectTasks } from "./project-tasks";
+import { ProjectList, ProjectProgress, type Project } from "./project-list";
+import { ProjectCreation } from "./project-creation";
+import { WorkspaceDashboard, type WorkspaceSummary } from "./workspace-dashboard";
+import { WorkspaceActivity, WorkspaceBriefing, WorkspaceLibrary, WorkspaceSchedule } from "./workspace-views";
+import { HealthBadge, ProjectMark, WorkspaceIcon, WorkspacePanel } from "./workspace-ui";
+import { ProjectPlan } from "./project-plan";
+import { ProjectOverview, ProjectReport, ProjectSchedule, type ScheduleEntry } from "./project-intelligence";
+import { calendarDateLabel, localCalendarDate } from "./calendar-date";
+import { TaskBoard, type Task } from "./task-board";
+import { MyTasks } from "./my-tasks";
+import { TaskBreakdown } from "./task-breakdown";
+import { KnowledgeDetails, KnowledgeLibrary, isKnowledgeKind, isLinkKind, type LinkKind } from "./knowledge-hub";
+import { RecordModal, configs } from "./record-editor";
+import { SearchResults, type SearchItem, type WorkspaceSearch } from "./search-results";
 import { IdentityGate } from "./identity";
-import type { Workspace } from "./workspaces";
+import { destinationUrl, projectTabs, readDestination, type Destination, type ProjectTab } from "./navigation";
+import type { Workspace, WorkspaceChrome, WorkspaceStart } from "./workspaces";
+import { portfolioMode, portfolioRepository } from "./portfolio-mode";
+import { ProjectLanding } from "./landing/project-landing";
+import { portfolioRequest, resetPortfolio } from "./portfolio/adapter";
 
-const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const API = process.env.NEXT_PUBLIC_API_URL ?? "";
+const demoWorkspace: Workspace = { id: "portfolio", name: "Portfolio workspace", role: "owner" };
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- The shared legacy editor accepts varying API record shapes.
 type AnyRow = Record<string, any>;
-type ModuleKey = "dashboard"|"projects"|"tasks"|"ideas"|"research"|"decisions"|"milestones"|"ai"|"activity"|"settings";
-const nav: {key:ModuleKey;label:string;icon:string;group:string}[] = [
- {key:"dashboard",label:"Overview",icon:"◫",group:"WORKSPACE"},
- {key:"projects",label:"Projects",icon:"▦",group:"WORKSPACE"},
- {key:"tasks",label:"Tasks",icon:"✓",group:"WORKSPACE"},
- {key:"ideas",label:"Idea Inbox",icon:"✳",group:"WORKSPACE"},
- {key:"research",label:"Research",icon:"⌕",group:"KNOWLEDGE"},
- {key:"decisions",label:"Decisions",icon:"◇",group:"KNOWLEDGE"},
- {key:"milestones",label:"Milestones",icon:"⚑",group:"KNOWLEDGE"},
- {key:"ai",label:"AI HQ",icon:"✧",group:"INTELLIGENCE"},
- {key:"activity",label:"Activity",icon:"↗",group:"INTELLIGENCE"},
- {key:"settings",label:"Settings",icon:"⚙",group:"SYSTEM"},
-];
-const titles:Record<ModuleKey,string>={dashboard:"Command Center",projects:"Projects",tasks:"Task Manager",ideas:"Idea Inbox",research:"Research Library",decisions:"Decision Log",milestones:"Milestones",ai:"AI HQ",activity:"Activity",settings:"System Settings"};
-const configs:Record<string,{endpoint:string;title:string;fields:{name:string;label:string;type?:string;required?:boolean;full?:boolean;options?:string[]}[]}> = {
- projects:{endpoint:"projects",title:"Project",fields:[
-  {name:"name",label:"Project name",required:true},{name:"area",label:"Area"},
-  {name:"status",label:"Status",type:"select",options:["planning","active","blocked","paused","completed"]},
-  {name:"priority",label:"Priority",type:"select",options:["P0","P1","P2","P3"]},
-  {name:"progress",label:"Progress (0–100)",type:"number"},
-  {name:"target_date",label:"Target date",type:"date"},
-  {name:"documents_url",label:"Project documents URL",type:"url",full:true},
-  {name:"description",label:"Description",type:"textarea",full:true},
-  {name:"next_action",label:"Next action",type:"textarea",full:true}]},
- tasks:{endpoint:"tasks",title:"Task",fields:[
-  {name:"title",label:"Task title",required:true},{name:"project_id",label:"Project",type:"project",required:true},
-  {name:"status",label:"Status",type:"select",options:["Backlog","Todo","In Progress","Blocked","Review","Done"]},
-  {name:"priority",label:"Priority",type:"select",options:["P0","P1","P2","P3"]},
-  {name:"assignee",label:"Assignee"},{name:"due_date",label:"Due date",type:"date"},
-  {name:"depends_on",label:"Depends on (select prerequisite tasks)",type:"dependencies",full:true},{name:"document_url",label:"Task document URL",type:"url",full:true},
-  {name:"description",label:"Description",type:"textarea",full:true}]},
- ideas:{endpoint:"ideas",title:"Idea",fields:[
-  {name:"title",label:"Idea title",required:true},{name:"category",label:"Category"},
-  {name:"status",label:"Status",type:"select",options:["Inbox","Evaluating","Accepted","Rejected","Converted","Archived"]},
-  {name:"impact",label:"Impact (1–10)",type:"number"},{name:"effort",label:"Effort (1–10)",type:"number"},
-  {name:"project_id",label:"Related project",type:"project"},
-  {name:"description",label:"Description",type:"textarea",full:true}]},
- research:{endpoint:"research",title:"Research item",fields:[
-  {name:"title",label:"Title",required:true},{name:"kind",label:"Type",type:"select",options:["Paper","Article","Dataset","Documentation","Patent","Report","Technology"]},
-  {name:"url",label:"Source URL",type:"url",full:true},{name:"project_id",label:"Related project",type:"project"},
-  {name:"tags",label:"Tags (comma separated)"},{name:"summary",label:"Summary / key findings",type:"textarea",full:true}]},
- decisions:{endpoint:"decisions",title:"Decision",fields:[
-  {name:"title",label:"Decision question",required:true},{name:"project_id",label:"Project",type:"project"},
-  {name:"chosen_option",label:"Chosen option",type:"textarea",full:true},{name:"context",label:"Context",type:"textarea",full:true},
-  {name:"rationale",label:"Rationale",type:"textarea",full:true}]},
- milestones:{endpoint:"milestones",title:"Milestone",fields:[
-  {name:"title",label:"Milestone",required:true},{name:"project_id",label:"Project",type:"project"},
-  {name:"due_date",label:"Target date",type:"date"},
-  {name:"status",label:"Status",type:"select",options:["Planned","In Progress","At Risk","Done"]},
-  {name:"description",label:"Description",type:"textarea",full:true}]}
+const titles: Record<View, string> = {
+ dashboard:"Overview", projects:"Projects", tasks:"Tasks", "my-tasks":"My Tasks", calendar:"Calendar", timeline:"Timeline",
+ library:"Library", ideas:"Ideas", research:"Research", decisions:"Decisions", milestones:"Milestones", ai:"Local assistant",
+ copilot:"Copilot", briefing:"Daily briefing", activity:"Activity", settings:"Settings", account:"Account", "ai-settings":"AI settings", create:"New project",
 };
-function safeDate(value:any){if(!value)return "No date";try{return new Date(value).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"})}catch{return value}}
-function humanStatus(s:any){return String(s||"—").replaceAll("_"," ").replace(/\b\w/g,c=>c.toUpperCase())}
-function priorityClass(s:any){return s==="P0"?"bad":s==="P1"?"warn":" "}
+const descriptions: Partial<Record<View,string>> = {
+ dashboard:"See what is underway and what needs your attention.", projects:"Track progress and open project details.",
+ tasks:"Plan work and move tasks through the board.", "my-tasks":"See your assignments across projects in this workspace.", ideas:"Capture ideas, collect research, and record decisions.",
+ research:"Capture ideas, collect research, and record decisions.", decisions:"Capture ideas, collect research, and record decisions.",
+ milestones:"Keep track of important dates across projects.", ai:"Get suggestions from the workspace’s existing planning rules.",
+ calendar:"View deadlines, milestones and project targets across the workspace.", timeline:"See dated work in chronological order.",
+ library:"Find the research, ideas and decisions behind your projects.",
+ copilot:"Chat about a project with local Ollama or a configured external provider. Review and approve any suggested record changes before saving.",
+};
+function safeDate(value: unknown){if(!value)return "No date";try{return new Date(typeof value === "number" ? value : String(value)).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"})}catch{return String(value)}}
+function humanStatus(s: unknown){return String(s||"—").replaceAll("_"," ").replace(/\b\w/g,c=>c.toUpperCase())}
+function priorityClass(s: unknown){return s==="P0"?"bad":s==="P1"?"warn":" "}
 export default function Home(){
- return <IdentityGate api={API} renderDashboard={(workspace) => (
-  <ProjectDashboard key={workspace?.id ?? "legacy"} workspace={workspace} />
+ const [destination, setDestination] = useState(readDestination);
+ const [demoOpen, setDemoOpen] = useState(false);
+ const [demoVersion, setDemoVersion] = useState(0);
+ const [demoError, setDemoError] = useState("");
+ useEffect(() => {
+   const restore = () => {
+     setDestination(readDestination());
+     if (portfolioMode) setDemoOpen(new URLSearchParams(window.location.search).has("demo"));
+   };
+   if (portfolioMode) restore();
+   window.addEventListener("popstate", restore);
+   return () => window.removeEventListener("popstate", restore);
+ }, []);
+
+ const go = useCallback((next: Destination, replace = false) => {
+   const url = destinationUrl(next);
+   if (url.href === window.location.href) return;
+   if (replace) window.history.replaceState(window.history.state, "", url);
+   else window.history.pushState(window.history.state, "", url);
+   setDestination(next);
+ }, []);
+ const selectWorkspace = useCallback((id: string, replace?: boolean) => {
+   go({workspaceId: id, page: "dashboard", projectId: "", tab: "Overview"}, replace);
+ }, [go]);
+
+ if (portfolioMode) {
+   if (!demoOpen) return <ProjectLanding startHref="?demo=1" githubHref={portfolioRepository} />;
+   const demoDestination = { ...destination, workspaceId: demoWorkspace.id };
+   const reset = () => {
+     if (!window.confirm("Reset the demo? This removes your changes and restores the sample projects.")) return;
+     try {
+       resetPortfolio();
+       setDemoError("");
+       go({ workspaceId: demoWorkspace.id, page: "dashboard", projectId: "", tab: "Overview" }, true);
+       setDemoVersion((version) => version + 1);
+     } catch (error) {
+       setDemoError(error instanceof Error ? error.message : "Could not reset browser data.");
+     }
+   };
+   return <ProjectDashboard key={demoVersion} workspace={demoWorkspace} destination={demoDestination} go={go}
+     demo={{ reset, error: demoError }} />;
+ }
+
+ return <IdentityGate api={API} requestedWorkspace={destination.workspaceId} onWorkspaceChange={selectWorkspace} renderDashboard={(workspace, controls, members, start) => (
+  <ProjectDashboard key={workspace?.id ?? "legacy"} workspace={workspace} controls={controls} members={members}
+    destination={destination} go={go} start={start} />
  )} />;
 }
 
-function ProjectDashboard({workspace}: {workspace?: Workspace}){
+function ProjectDashboard({workspace, controls, members, destination, go, start, demo}: {
+ workspace?: Workspace; controls?: WorkspaceChrome; members?: ReactNode; destination: Destination;
+ go: (next: Destination, replace?: boolean) => void;
+ start?: WorkspaceStart;
+ demo?: { reset: () => void; error: string };
+}){
  const workspaceId = workspace?.id;
+ const canEdit = workspace?.role !== "viewer";
  const request = useCallback((url: string, init?: RequestInit) => {
+   if (portfolioMode) return portfolioRequest(url, init);
    if (!workspaceId) return fetch(url, init);
    const headers = new Headers(init?.headers);
    headers.set("X-Workspace-ID", workspaceId);
    return fetch(url, {...init, headers, credentials: "include", cache: "no-store"});
  }, [workspaceId]);
- const [page,setPage]=useState<ModuleKey>("dashboard");
- const [overview,setOverview]=useState<AnyRow|null>(null);
+ const {page, projectId: selectedProjectId, tab: workspaceTab} = destination;
+ const currentView = useRef(page);
+ const currentProject = useRef(selectedProjectId);
+ const activeLoad = useRef<AbortController | null>(null);
+ const activeProjectLoad = useRef<AbortController | null>(null);
+ const [overview,setOverview]=useState<WorkspaceSummary|null>(null);
  const [rows,setRows]=useState<AnyRow[]>([]);
- const [allTasks,setAllTasks]=useState<AnyRow[]>([]);
- const [projects,setProjects]=useState<AnyRow[]>([]);
- const [loading,setLoading]=useState(true);
+ const [allTasks,setAllTasks]=useState<Task[]>([]);
+ const [knowledgeRevision,setKnowledgeRevision]=useState(0);
+ const [myTasks,setMyTasks]=useState<Task[]>([]);
+ const [projects,setProjects]=useState<Project[]>([]);
+ const [viewLoad, setViewLoad] = useState<{ page: View; status: "loading" | "ready" | "failed" }>();
+ const loadStatus = viewLoad?.page === page ? viewLoad.status : "loading";
  const [error,setError]=useState("");
  const [query,setQuery]=useState("");
- const [searchResults,setSearchResults]=useState<AnyRow[]|null>(null);
- const [modal,setModal]=useState<{module:string;row?:AnyRow}|null>(null);
+ const [searchResults,setSearchResults]=useState<WorkspaceSearch|null>(null);
+ const activeSearch = useRef<AbortController | null>(null);
+ const [modal,setModal]=useState<{module:string;row?:AnyRow;assignToMe?:boolean}|null>(
+   start === "blank" && canEdit ? {module:"projects"} : null,
+ );
+ const [planOpen, setPlanOpen] = useState<false | "choose" | "ai" | "templates">(
+   start === "ai" || start === "templates" ? start : false,
+ );
+ const [commandsOpen, setCommandsOpen] = useState(false);
  const [notice,setNotice]=useState("");
  const [chat,setChat]=useState("");
  const [chatInput,setChatInput]=useState("");
  const [chatProject,setChatProject]=useState("");
  const [chatAnswer,setChatAnswer]=useState<AnyRow|null>(null);
  const [notionStatus,setNotionStatus]=useState<AnyRow|null>(null);
- const [selectedProjectId,setSelectedProjectId]=useState("");
- const [workspaceData,setWorkspaceData]=useState<AnyRow|null>(null);
- const [workspaceTab,setWorkspaceTab]=useState("Overview");
- const [taskStatusFilter,setTaskStatusFilter]=useState("All");
- const [taskPriorityFilter,setTaskPriorityFilter]=useState("All");
- const [taskQuery,setTaskQuery]=useState("");
+ const [projectLoad, setProjectLoad] = useState<{ id: string; data: AnyRow | null; failed?: boolean }>();
+ const workspaceData = projectLoad?.id === selectedProjectId ? projectLoad?.data : null;
  const [syncing,setSyncing]=useState(false);
 
+ useEffect(() => {
+   if (!workspaceId) return;
+   function onShortcut(event: KeyboardEvent) {
+     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k" &&
+         !document.querySelector("dialog[open]")) {
+       event.preventDefault();
+       setCommandsOpen(true);
+     }
+   }
+   window.addEventListener("keydown", onShortcut);
+   return () => window.removeEventListener("keydown", onShortcut);
+ }, [workspaceId]);
+
+ useLayoutEffect(() => {
+   currentView.current = page;
+   currentProject.current = selectedProjectId;
+ }, [page, selectedProjectId]);
+
  const load = useCallback(async()=>{
-   setLoading(true);setError("");
-   try{
-     const [ov,pr,tr]=await Promise.all([request(`${API}/api/overview`),request(`${API}/api/projects`),request(`${API}/api/tasks`)]);
-     if(!ov.ok||!pr.ok||!tr.ok)throw new Error("Could not load API data. Start the FastAPI backend on port 8000.");
-     const o=await ov.json(), p=await pr.json(), t=await tr.json();setOverview(o);setProjects(p.items||[]);setAllTasks(t.items||[]);
-     if(["projects","tasks","ideas","research","decisions","milestones"].includes(page)){
-       const r=await request(`${API}/api/${configs[page].endpoint}`);
-       if(!r.ok)throw new Error("Could not load this module.");
-       setRows((await r.json()).items||[]);
-     }else if(page==="activity"){
-       const r=await request(`${API}/api/activity`);setRows((await r.json()).items||[]);
-     }else setRows([]);
-   }catch(e:any){setError(e.message||"API request failed.");}
-   finally{setLoading(false);}
- },[page, request]);
- useEffect(()=>{load()},[load]);
+   if (currentView.current !== page) return;
+   activeLoad.current?.abort();
+   const controller = new AbortController();
+   activeLoad.current = controller;
+   const init = {signal: controller.signal};
+   const modulePath = page === "activity" ? "activity"
+     : page === "calendar" || page === "timeline" ? "milestones" : configs[page]?.endpoint;
+   setError("");
+   try {
+       const [summary, tasks, records, personal] = await Promise.all([
+       request(`${API}/api/overview?as_of=${localCalendarDate()}`, init),
+       request(`${API}/api/tasks`, init), modulePath && modulePath !== "tasks" && modulePath !== "projects"
+         ? request(`${API}/api/${modulePath}`, init) : null,
+       page === "my-tasks" && workspaceId ? request(`${API}/api/tasks?mine=true`, init) : null,
+     ]);
+     if (!summary.ok || !tasks.ok || (records && !records.ok) || (personal && !personal.ok)) {
+       throw new Error("Could not load workspace data. Check the connection and your workspace access.");
+     }
+     const [nextOverview, nextTasks, nextRows, nextPersonal] = await Promise.all([
+       summary.json(), tasks.json(), records?.json(), personal?.json(),
+     ]);
+     if (controller.signal.aborted || currentView.current !== page) return;
+     setOverview(nextOverview);
+     setProjects(nextOverview.projects ?? []);
+     setAllTasks(nextTasks.items ?? []);
+     setMyTasks(nextPersonal?.items ?? []);
+     setRows(nextRows?.items ?? []);
+     setViewLoad({page, status:"ready"});
+   } catch (cause) {
+     if (controller.signal.aborted || currentView.current !== page) return;
+     setError(cause instanceof Error ? cause.message : "Could not load workspace data.");
+     setViewLoad((previous) => previous?.page === page && previous.status === "ready" ? previous : {page, status:"failed"});
+   }
+ },[page, request, workspaceId]);
+ useEffect(() => {
+   // eslint-disable-next-line react-hooks/set-state-in-effect -- Start the authorized request when the route changes.
+   void load();
+   return () => activeLoad.current?.abort();
+ }, [load]);
+ const loadProject = useCallback(async () => {
+   if (!selectedProjectId || selectedProjectId !== currentProject.current) return;
+   activeProjectLoad.current?.abort();
+   const controller = new AbortController();
+   activeProjectLoad.current = controller;
+   try {
+     const response = await request(`${API}/api/projects/${encodeURIComponent(selectedProjectId)}/workspace?as_of=${localCalendarDate()}`, {signal: controller.signal});
+     if (controller.signal.aborted || currentProject.current !== selectedProjectId) return;
+     if (response.status === 404 || response.status === 403) {
+       setError("The project is unavailable in this workspace.");
+       go({workspaceId: workspaceId ?? null, page: "projects", projectId: "", tab: "Overview"}, true);
+       return;
+     }
+     if (!response.ok) throw new Error("Could not open the project.");
+     const data = await response.json();
+     if (!controller.signal.aborted && currentProject.current === selectedProjectId) {
+       setProjectLoad({id: selectedProjectId, data});
+     }
+   } catch {
+     if (!controller.signal.aborted && currentProject.current === selectedProjectId) {
+       setProjectLoad({id: selectedProjectId, data: null, failed: true});
+     }
+   }
+ }, [go, request, selectedProjectId, workspaceId]);
+ useEffect(() => {
+   // eslint-disable-next-line react-hooks/set-state-in-effect -- Refresh project data when the URL selects it.
+   void loadProject();
+   return () => activeProjectLoad.current?.abort();
+ }, [loadProject]);
  useEffect(()=>{if(!workspaceId) request(`${API}/api/integrations/notion/status`).then(r=>r.json()).then(setNotionStatus).catch(()=>{})},[request,workspaceId]);
  useEffect(()=>{if(!notice)return;const t=setTimeout(()=>setNotice(""),3500);return()=>clearTimeout(t)},[notice]);
- async function runSearch(e:FormEvent){e.preventDefault();if(!query.trim()){setSearchResults(null);return}try{const r=await request(`${API}/api/search?q=${encodeURIComponent(query)}`);setSearchResults((await r.json()).items||[])}catch{setError("Search failed.")}}
+ useEffect(() => () => activeSearch.current?.abort(), []);
+ const closeSearch = useCallback(() => {
+   activeSearch.current?.abort();
+   setSearchResults(null);
+ }, []);
+ useEffect(() => {
+   // eslint-disable-next-line react-hooks/set-state-in-effect -- A route change also cancels search, including browser Back.
+   closeSearch();
+ }, [page, selectedProjectId, workspaceTab, closeSearch]);
+ useEffect(() => {
+   const closeEditor = () => setModal(null);
+   window.addEventListener("popstate", closeEditor);
+   return () => window.removeEventListener("popstate", closeEditor);
+ }, []);
+ async function runSearch(event: FormEvent) {
+   event.preventDefault();
+   const submitted = query.trim();
+   closeSearch();
+   if (!submitted) return;
+   const controller = new AbortController();
+   activeSearch.current = controller;
+   setSearchResults({query: submitted, status: "loading", items: []});
+   try {
+     const response = await request(`${API}/api/search?q=${encodeURIComponent(submitted)}`, {signal: controller.signal});
+     if (!response.ok) throw new Error("Search failed.");
+     const data = await response.json();
+     if (!controller.signal.aborted) setSearchResults({query: submitted, status: "ready", items: data.items ?? []});
+   } catch {
+     if (!controller.signal.aborted) setSearchResults({query: submitted, status: "error", items: []});
+   }
+ }
+ function openSearchItem(item: SearchItem) {
+   if (item.entity_type === "projects") {
+     openProject(item.id);
+     document.getElementById("workspace-content")?.focus();
+   } else {
+     setModal({module: item.entity_type, row: item.entity_type === "tasks"
+       ? allTasks.find((task) => task.id === item.id) ?? item : item});
+   }
+ }
  async function mutate(module:string,payload:AnyRow,id?:string){
    const endpoint=configs[module].endpoint;const method=id?"PATCH":"POST";
    const r=await request(`${API}/api/${endpoint}${id?`/${id}`:""}`,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-   if(!r.ok){const body=await r.json().catch(()=>({}));throw new Error(body.detail||"Save failed");}
-   setModal(null);setNotice(`${configs[module].title} ${id?"updated":"created"}`);await load();if(selectedProjectId){const wr=await request(`${API}/api/projects/${selectedProjectId}/workspace`);if(wr.ok)setWorkspaceData(await wr.json())}
+   if(!r.ok){const body=await r.json().catch(()=>({}));const detail = Array.isArray(body.detail) ? body.detail.map((issue: {loc?: string[]; msg?: string}) => [issue.loc?.at(-1)?.replaceAll("_", " "), issue.msg].filter(Boolean).join(": ")).join(". ") : body.detail;
+     throw new Error(typeof detail === "string" ? detail : "Could not save the record.");}
+   const savedKnowledge = isKnowledgeKind(module) ? await r.json() : null;
+   if (savedKnowledge && currentView.current === module) {
+     setRows((current) => id ? current.map((row) => row.id === id ? savedKnowledge : row) : [savedKnowledge, ...current]);
+   }
+   if (savedKnowledge && selectedProjectId && (module === "research" || module === "decisions")) {
+     setProjectLoad((current) => {
+       if (!current?.data || current.id !== selectedProjectId) return current;
+       const currentRows: AnyRow[] = current.data[module] ?? [];
+       const updated = currentRows.filter((row) => row.id !== savedKnowledge.id);
+       if (savedKnowledge.project_id === selectedProjectId) updated.unshift(savedKnowledge);
+       return { ...current, data: { ...current.data, [module]: updated } };
+     });
+   }
+   const createdProject = module === "projects" && !id ? await r.json() : null;
+   setModal(null);
+   if (searchResults) closeSearch();
+   setNotice(`${configs[module].title} ${id ? "updated" : "created"}`);
+   await load();
+   if (createdProject && currentView.current === page) {
+     openProject(createdProject.id, "Tasks");
+   } else if (selectedProjectId) {
+     await loadProject();
+   }
  }
  async function remove(module:string,row:AnyRow){
    if(!confirm(`Delete "${row.name||row.title}"? This cannot be undone.`))return;
    const r=await request(`${API}/api/${configs[module].endpoint}/${row.id}`,{method:"DELETE"});
-   if(!r.ok){const body=await r.json().catch(()=>({}));setError(body.detail||"Delete failed.");return;}if(module==="projects"&&selectedProjectId===row.id){setSelectedProjectId("");setWorkspaceData(null)}setNotice("Record deleted");await load();
+   if(!r.ok){const body=await r.json().catch(()=>({}));setError(body.detail||"Delete failed.");return;}if(module==="projects"&&selectedProjectId===row.id){navigate("projects", true)}setNotice("Record deleted");await load();
  }
  async function askAI(e:FormEvent){
    e.preventDefault();if(!chatInput.trim())return;setChat("Thinking from current local project records…");setChatAnswer(null);
    try{const r=await request(`${API}/api/ai/chat`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:chatInput,project_id:chatProject})});const d=await r.json();setChatAnswer(d);setChat(d.answer||"No answer returned.");}
    catch{setChat("AI endpoint unavailable. Check the backend.");}
  }
- const groupedSearch=useMemo(()=>searchResults||[],[searchResults]);
- const activeNav=nav.find(n=>n.key===page);
  const projectName=(id:string)=>projects.find(p=>p.id===id)?.name||"Unassigned";
- async function openProject(id:string){setSelectedProjectId(id);setWorkspaceTab("Overview");try{const r=await request(`${API}/api/projects/${id}/workspace`);if(!r.ok)throw new Error("Could not open project workspace");setWorkspaceData(await r.json());setPage("projects")}catch(e:any){setError(e.message||"Could not open project")}}
- async function syncNotion(){if(workspaceId)return;setSyncing(true);setError("");try{const r=await request(`${API}/api/integrations/notion/sync-all`,{method:"POST"});const d=await r.json();if(!r.ok)throw new Error(d.detail||"Notion sync failed");const summary=(d.results||[]).map((x:AnyRow)=>x.error?`${x.entity_type}: ${x.error}`:x.skipped?`${x.entity_type}: skipped (not configured)`:`${x.entity_type}: +${x.pulled||0} pulled, +${x.pushed||0} created, +${x.pushed_updates||0} updates pushed${x.conflicts?.length?`, ${x.conflicts.length} conflict(s)`:""}`).join(" · ");setNotice(summary||"Notion sync finished");await load();const ns=await request(`${API}/api/integrations/notion/status`);setNotionStatus(await ns.json());}catch(e:any){setError(e.message||"Notion sync failed")}finally{setSyncing(false)}}
+ function openProject(id: string, tab: ProjectTab = "Overview") {
+   closeSearch();
+   setError("");
+   go({workspaceId: workspaceId ?? null, page: "projects", projectId: id, tab});
+ }
+ async function syncNotion(){if(workspaceId)return;setSyncing(true);setError("");try{const r=await request(`${API}/api/integrations/notion/sync-all`,{method:"POST"});const d=await r.json();if(!r.ok)throw new Error(d.detail||"Notion sync failed");const summary=(d.results||[]).map((x:AnyRow)=>x.error?`${x.entity_type}: ${x.error}`:x.skipped?`${x.entity_type}: skipped (not configured)`:`${x.entity_type}: +${x.pulled||0} pulled, +${x.pushed||0} created, +${x.pushed_updates||0} updates pushed${x.conflicts?.length?`, ${x.conflicts.length} conflict(s)`:""}`).join(" · ");setNotice(summary||"Notion sync finished");await load();const ns=await request(`${API}/api/integrations/notion/status`);setNotionStatus(await ns.json());}catch(error){setError(error instanceof Error ? error.message : "Notion sync failed")}finally{setSyncing(false)}}
  const recordTitle=(r:AnyRow)=>r.name||r.title||r.summary||r.action||"Untitled";
+ function navigate(view: View, replace = false) {
+   closeSearch();
+   setError("");
+   go({workspaceId: workspaceId ?? null, page: view, projectId: "", tab: "Overview"}, replace);
+ }
  function openCreate(){if(configs[page])setModal({module:page==="tasks"&&!projects.length?"projects":page})}
- function renderDashboard(){
-   if(!overview)return null;
-   return <>
-    <div className="grid">
-     <Metric label="ACTIVE PROJECTS" value={overview.projects_active} note={`${overview.projects_total} projects in portfolio`}/>
-     <Metric label="OPEN TASKS" value={overview.tasks_open} note={`${overview.tasks_done} completed`}/>
-     <Metric label="IDEAS IN INBOX" value={overview.ideas_inbox} note="Ready for triage"/>
-     <Metric label="RESEARCH ITEMS" value={overview.research_total} note="Saved knowledge"/>
-    </div>
-    <div className="section">
-     <div className="sectionhead"><h2>Project portfolio</h2><button className="btn" onClick={()=>setPage("projects")}>View all →</button></div>
-     {!overview.projects_total&&<div className="panel empty"><h2>Create your first project</h2><p>Start with a goal, then add tasks and knowledge as you work.</p><button className="btn primary" onClick={()=>setModal({module:"projects"})}>＋ Create project</button></div>}<div className="projectgrid">{(overview.projects||[]).map((p:AnyRow)=><ProjectCard key={p.id} p={p} onOpen={()=>openProject(p.id)}/>)}</div>
-    </div>
-    <div className="grid3 section">
-     <div className="panel"><div className="sectionhead"><h2>Focus queue</h2><span className="tag">Priority</span></div>
-      {(overview.recent_activity||[]).slice(0,4).map((a:AnyRow)=><div className="rowbetween small" style={{padding:"9px 0",borderBottom:"1px solid var(--line)"}} key={a.id}><span>{a.summary}</span><span className="muted">{safeDate(a.created_at)}</span></div>)}
-      {!overview.recent_activity?.length&&<p className="muted small">Activity appears here as you work.</p>}
-     </div>
-     <div className="panel"><div className="sectionhead"><h2>Quick capture</h2></div><p className="muted small">Get an idea out of your head and into the system.</p><button className="btn primary" onClick={()=>{setPage("ideas");setModal({module:"ideas"})}}>＋ Capture idea</button><button className="btn" style={{marginLeft:8}} onClick={()=>{setPage("tasks");setModal({module:projects.length?"tasks":"projects"})}}>＋ Add task</button></div>
-     <div className="panel"><div className="sectionhead"><h2>Integration status</h2></div><div className="rowbetween small"><span>Notion</span><span className={`tag ${notionStatus?.configured?"good":"warn"}`}>{notionStatus?.configured?"Configured":"Not connected"}</span></div><p className="muted small" style={{marginTop:10}}>{workspaceId?"Notion sync is unavailable for shared workspaces.":notionStatus?.note||"Checking integration…"}</p><button className="btn" onClick={()=>setPage("settings")}>Configure →</button></div>
-    </div>
-   </>;
+ function renderDashboard() {
+   if (!overview) return null;
+   return <WorkspaceDashboard summary={overview} tasks={allTasks} email={controls?.email}
+     onProject={openProject} onProjectMilestones={(id) => openProject(id, "Milestones")}
+     onTask={(task) => setModal({module:"tasks",row:task})}
+     onProjects={() => navigate("projects")} onMilestones={() => navigate("milestones")}
+     onActivity={() => navigate("activity")} onBriefing={workspaceId ? (id) => openProject(id, "Briefing") : undefined}
+     onCreate={canEdit ? () => navigate("create") : undefined}
+     onPlan={canEdit && workspaceId ? () => setPlanOpen("ai") : undefined}
+     onIdea={canEdit ? () => setModal({module:"ideas"}) : undefined}
+     onNewTask={canEdit && projects.length ? () => setModal({module:"tasks"}) : undefined} />;
  }
  function renderModule(){
+   if (demo && (page === "settings" || page === "account" || page === "ai-settings" || page === "ai")) {
+     return <section className="ws-card stack"><h2>Portfolio demo</h2>
+       <p>Project changes are saved in this browser. Copilot uses a simulator that reads the sample workspace.</p>
+       <div className="pillrow">
+       {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Full navigation exits the query-based demo. */}
+       <a className="btn" href="/">Back to landing page</a></div>
+     </section>;
+   }
    if(page==="dashboard")return renderDashboard();
-   if(page==="projects" && selectedProjectId && workspaceData) return <ProjectWorkspace data={workspaceData} tab={workspaceTab} setTab={setWorkspaceTab} onBack={()=>{setSelectedProjectId("");setWorkspaceData(null)}} onDelete={()=>remove("projects",workspaceData.project)} onEdit={()=>setModal({module:"projects",row:workspaceData.project})} onCreateTask={()=>setModal({module:"tasks",row:{project_id:selectedProjectId}})} onEditTask={(r:AnyRow)=>setModal({module:"tasks",row:r})} onEditResearch={(r:AnyRow)=>setModal({module:"research",row:r})} onEditDecision={(r:AnyRow)=>setModal({module:"decisions",row:r})} onEditMilestone={(r:AnyRow)=>setModal({module:"milestones",row:r})} />;
+   if(page==="create")return canEdit ? <ProjectCreation canPlan={Boolean(workspaceId)} onOpen={(mode) => {
+     if (mode === "blank") setModal({module:"projects"});
+     else setPlanOpen(mode);
+   }} /> : <section className="ws-card ws-empty"><h1>Project creation is unavailable</h1><p>Your workspace role allows viewing projects.</p>
+     <button className="btn" onClick={() => navigate("projects")}>View projects</button></section>;
+   if(page==="copilot")return <Copilot api={API} projects={projects} request={request} canEdit={canEdit}
+     onBriefing={() => navigate("briefing")} />;
+   if(page==="briefing")return <WorkspaceBriefing api={API} projects={projects} request={request} />;
+   if(page==="calendar" || page==="timeline")return <WorkspaceSchedule mode={page} projects={projects} tasks={allTasks}
+     milestones={rows as Parameters<typeof WorkspaceSchedule>[0]["milestones"]} onNavigate={navigate}
+     onOpen={(entry) => {
+       if (entry.kind === "target") openProject(entry.id);
+       else setModal({module:entry.kind === "task" ? "tasks" : "milestones",row:entry.record});
+     }} />;
+   if (page === "projects" && selectedProjectId) {
+     if (!workspaceData) {
+       return projectLoad?.id === selectedProjectId && projectLoad.failed
+         ? <div role="alert">Could not open the project. <button className="btn" onClick={() => { setProjectLoad(undefined); void loadProject(); }}>Retry</button></div>
+         : <div className="loading" role="status">Opening project…</div>;
+     }
+     return <ProjectWorkspace canEdit={canEdit} showBriefing={Boolean(workspaceId)} request={request}
+       data={workspaceData} tab={workspaceTab} setTab={(tab) => go({...destination, tab})}
+       onBack={() => navigate("projects")} onDelete={() => remove("projects",workspaceData.project)}
+       onEdit={() => setModal({module:"projects",row:workspaceData.project})}
+       onCreateTask={() => setModal({module:"tasks",row:{project_id:selectedProjectId,status:"Todo"}})}
+       onStartTask={async (task) => { await mutate("tasks",{status:"In Progress"},task.id); setNotice("Task moved to In Progress"); }}
+       onCompleteTask={(task) => mutate("tasks", {status:"Done"}, task.id)}
+       onEditTask={(row) => setModal({module:"tasks",row})} onEditResearch={(row) => setModal({module:"research",row})}
+       onEditDecision={(row) => setModal({module:"decisions",row})} onEditMilestone={(row) => setModal({module:"milestones",row})} />;
+   }
    if(page==="ai")return <div className="grid3">
-    <div className="panel"><div className="eyebrow">PROJECT COPILOT</div><h2>Ask your workspace</h2><p className="muted small">This starter assistant answers from local project records. It does not call an external LLM yet.</p><form onSubmit={askAI} className="stack"><label className="field">Project context<select value={chatProject} onChange={e=>setChatProject(e.target.value)}><option value="">Entire portfolio</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label className="field">What do you want to know?<textarea value={chatInput} onChange={e=>setChatInput(e.target.value)} placeholder="What should I work on next? Which projects are blocked? Summarize this project…" /></label><button className="btn primary" type="submit">Ask Project HQ ↗</button></form></div>
+    <div className="panel"><div className="eyebrow">PROJECT COPILOT</div><h2>Ask your workspace</h2><p className="muted small">Suggestions use local planning rules and the project context you choose.</p><form onSubmit={askAI} className="stack"><label className="field">Project context<select value={chatProject} onChange={e=>setChatProject(e.target.value)}><option value="">Entire portfolio</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label className="field">What do you want to know?<textarea value={chatInput} onChange={e=>setChatInput(e.target.value)} placeholder="What should I work on next? Which projects are blocked? Summarize this project…" /></label><button className="btn primary" type="submit">Ask Project HQ ↗</button></form></div>
     <div className="panel" style={{gridColumn:"span 2"}}><div className="sectionhead"><h2>Response</h2><span className="tag">Local starter</span></div>{chat?<div className="chatbubble">{chat}</div>:<div className="empty">Your answer and source information will appear here.</div>}{chatAnswer&&<p className="muted small" style={{marginTop:12}}>Sources: {chatAnswer.sources?.join(", ")}<br/>{chatAnswer.disclaimer}</p>}</div>
    </div>;
-   if(page==="settings")return <div className="grid3"><div className="panel"><div className="eyebrow">DATA LAYER</div><h2>Local workspace</h2><p className="muted small">Your records are stored in the database configured for this backend. The backend owns all integrations and secrets.</p><span className="tag good">API connected when data loads</span></div><div className="panel"><div className="eyebrow">NOTION SYNC</div><h2>{notionStatus?.configured?"Connection configured":"Connect your workspace"}</h2><p className="muted small">Token: {notionStatus?.token_present?"Present":"Missing"}<br/>Configured databases: {Object.values(notionStatus?.databases||{}).filter(Boolean).length}/6</p><p className="muted small">{workspaceId ? "Notion sync is unavailable for shared workspaces." : "Add NOTION_TOKEN and database IDs in the backend .env file, share each database with your Notion integration, then sync."}</p><button className="btn primary" disabled={Boolean(workspaceId)||syncing||!notionStatus?.configured} onClick={syncNotion}>{syncing?"Syncing…":"↻ Sync all configured databases"}</button><p className="muted tiny">Mapped records use Notion as the source of truth. New local records are pushed to Notion.</p></div><div className="panel"><div className="eyebrow">VERSION 0.5.0</div><h2>What's included</h2><div className="stack small"><span>✓ Core CRUD + persistent storage</span><span>✓ Project detail workspaces</span><span>✓ Kanban task board + filters</span><span>✓ Task dependencies + document links</span><span>✓ Research, decisions and milestones</span><span>✓ Notion REST sync for six databases</span><span>✓ Workspace sign-in and roles</span><span>○ LLM/RAG — next</span></div></div></div>;
-   if(page==="activity")return <div className="panel">{rows.length?<div className="stack">{rows.map(r=><div key={r.id} className="rowbetween" style={{padding:"10px 0",borderBottom:"1px solid var(--line)"}}><div><div>{r.summary}</div><div className="muted small">{r.entity_type} · {r.action}</div></div><span className="muted small">{safeDate(r.created_at)}</span></div>)}</div>:<div className="empty">No activity yet.</div>}</div>;
-   if(page==="tasks"&&!projects.length)return <div className="panel empty"><h2>Create a project first</h2><p>Tasks belong to projects.</p><button className="btn primary" onClick={()=>setModal({module:"projects"})}>＋ Create project</button></div>;
-   if(page==="tasks"){
-    const filtered=rows.filter(r=>(taskStatusFilter==="All"||r.status===taskStatusFilter)&&(taskPriorityFilter==="All"||r.priority===taskPriorityFilter)&&(!taskQuery||String(r.title||"").toLowerCase().includes(taskQuery.toLowerCase())));
-    const statuses=["Backlog","Todo","In Progress","Blocked","Review","Done"];
-    return <><div className="filterbar"><input className="filterinput" value={taskQuery} onChange={e=>setTaskQuery(e.target.value)} placeholder="Find a task…"/><select className="filterselect" value={taskStatusFilter} onChange={e=>setTaskStatusFilter(e.target.value)}><option>All</option>{statuses.map(x=><option key={x}>{x}</option>)}</select><select className="filterselect" value={taskPriorityFilter} onChange={e=>setTaskPriorityFilter(e.target.value)}><option>All</option>{["P0","P1","P2","P3"].map(x=><option key={x}>{x}</option>)}</select><span className="muted small">{filtered.length} tasks</span></div><div className="kanban">{statuses.map(status=><div className="kanban-col" key={status}><div className="kanban-title"><span>{status}</span><span className="countpill">{filtered.filter(t=>t.status===status).length}</span></div>{filtered.filter(t=>t.status===status).map(t=><article className="taskcard" key={t.id}><button className="tasktitle" onClick={()=>setModal({module:"tasks",row:t})}>{t.title}</button><div className="muted tiny">{projectName(t.project_id)}</div><div className="rowbetween"><span className={`tag ${priorityClass(t.priority)}`}>{t.priority}</span><span className="muted tiny">{safeDate(t.due_date)}</span></div>{t.depends_on&&<div className="tiny muted">↳ Has dependencies</div>}<div className="taskactions"><button className="textbtn" onClick={()=>setModal({module:"tasks",row:t})}>Edit</button>{status!=="Done"&&<button className="textbtn" onClick={async()=>{const next=status==="Backlog"?"Todo":status==="Todo"?"In Progress":status==="In Progress"?"Review":status==="Review"?"Done":"Todo";await mutate("tasks",{status:next},t.id)}}>Move →</button>}<button className="textbtn dangertext" onClick={()=>remove("tasks",t)}>Delete</button></div></article>)}<button className="addtask" onClick={()=>setModal({module:"tasks",row:{status,project_id:""}})}>＋ Add task</button></div>)}</div></>;
+   if(page==="settings")return <div className="settings-stack">
+    <section className="ws-card ws-settings-profile"><div className="ws-project-mark"><WorkspaceIcon name="projects" /></div>
+      <div><h2>{workspace?.name || "Local workspace"}</h2>{workspace && <p className="muted">{humanStatus(workspace.role)} access{workspace.is_demo && " · Private demo"}</p>}</div></section>
+    {members}
+    <section className="ws-card"><h2>Local tools</h2><p className="muted">Use planning rules from recorded project data.</p>
+      <button className="btn" onClick={() => navigate("ai")}>Open local assistant</button></section>
+    {!workspaceId && <section className="panel"><h2>Notion sync</h2>{notionStatus?.configured ? <button className="btn primary" disabled={syncing} onClick={syncNotion}>{syncing ? "Syncing…" : "Sync configured databases"}</button> : <p className="muted">Set the Notion token and database IDs in the local backend configuration to enable sync.</p>}</section>}
+   </div>;
+   if(page==="account")return controls ? <section className="ws-card ws-settings-profile">
+     <span className="ws-project-mark"><WorkspaceIcon name="user" /></span><div><h2>{controls.email}</h2>
+     <p className="muted">Share your account ID with a workspace owner to join.</p><code>{controls.accountId}</code></div>
+   </section> : <section className="ws-card ws-empty"><h2>Local mode</h2><p>Account settings are available when sign-in is configured.</p></section>;
+   if(page==="ai-settings")return workspace?.role === "owner" ? <AISettings api={API} workspaceId={workspace.id} request={request} />
+     : <section className="ws-card ws-empty"><h2>AI settings are managed by the workspace owner</h2></section>;
+   if(page==="activity")return <WorkspaceActivity rows={rows as Parameters<typeof WorkspaceActivity>[0]["rows"]} />;
+   if (page === "my-tasks") {
+    if (!workspaceId) return <div className="empty"><h2>Sign in to use My Tasks</h2></div>;
+    if (!projects.length) return <div className="empty"><h2>No projects yet</h2><p>Tasks belong to projects.</p>
+      {canEdit && <button className="btn primary" onClick={() => setModal({module:"projects"})}>Create a project</button>}</div>;
+    return <MyTasks tasks={myTasks} projects={projects}
+      onAdd={canEdit ? () => setModal({module:"tasks", assignToMe:true,
+        row:projects.length === 1 ? {project_id:projects[0].id} : undefined}) : undefined}
+      onOpen={(task) => setModal({module:"tasks",row:task})}
+      onDone={canEdit ? (task) => mutate("tasks",{status:"Done"},task.id) : undefined} />;
    }
-   const module=configs[page];
-   if(!module)return null;
-   const isProject=page==="projects";
-   if(!rows.length)return <div className="panel"><div className="empty"><div style={{fontSize:24,marginBottom:8}}>◇</div><div>No {module.endpoint} yet</div><p className="small">Create the first {module.title.toLowerCase()} record to start building your workspace.</p><button className="btn primary" onClick={openCreate}>＋ Create {module.title}</button></div></div>;
-   if(isProject)return <><div className="filterbar"><input className="filterinput" value={taskQuery} onChange={e=>setTaskQuery(e.target.value)} placeholder="Find a project…"/><select className="filterselect" value={taskStatusFilter} onChange={e=>setTaskStatusFilter(e.target.value)}><option value="All">All statuses</option>{["active","planning","blocked","paused","completed"].map(x=><option key={x} value={x}>{humanStatus(x)}</option>)}</select><span className="muted small">{rows.filter(p=>(taskStatusFilter==="All"||p.status===taskStatusFilter)&&(!taskQuery||String(p.name).toLowerCase().includes(taskQuery.toLowerCase()))).length} projects</span></div><div className="projectgrid">{rows.filter(p=>(taskStatusFilter==="All"||p.status===taskStatusFilter)&&(!taskQuery||String(p.name).toLowerCase().includes(taskQuery.toLowerCase()))).map(p=><ProjectCard key={p.id} p={p} onOpen={()=>openProject(p.id)} />)}</div></>;
-   return <div className="tablewrap"><table className="table"><thead><tr><th>Name</th><th>Project</th><th>Status / Type</th><th>Priority / Date</th><th>Actions</th></tr></thead><tbody>{rows.map(r=><tr key={r.id}><td><div style={{fontWeight:700}}>{recordTitle(r)}</div><div className="muted" style={{marginTop:4,maxWidth:360}}>{(r.description||r.summary||r.rationale||r.context||"").slice(0,110)}</div></td><td>{projectName(r.project_id)}</td><td><span className="tag">{humanStatus(r.status||r.kind||"Saved")}</span></td><td>{r.priority?<span className={`tag ${priorityClass(r.priority)}`}>{r.priority}</span>:safeDate(r.due_date||r.created_at)}</td><td><button className="btn" onClick={()=>setModal({module:page,row:r})}>Edit</button><button className="btn ghost" onClick={()=>remove(page,r)}>Delete</button></td></tr>)}</tbody></table></div>;
+   if (page === "library") return <WorkspaceLibrary api={API} request={request} projects={projects} revision={knowledgeRevision}
+     onOpen={(module,row) => setModal({module,row})}
+     onCreate={canEdit ? (module) => setModal({module}) : undefined} />;
+   if (isKnowledgeKind(page)) {
+    return <KnowledgeLibrary key={page} api={API} kind={page} request={request} rows={rows as Parameters<typeof KnowledgeLibrary>[0]["rows"]}
+      projects={projects} hasWorkspace={Boolean(workspaceId) && !demo} canEdit={canEdit} isOwner={workspace?.role === "owner"}
+      revision={knowledgeRevision} onOpen={(row) => setModal({module:page,row})}
+      onCreate={openCreate} onDelete={(row) => remove(page,row)} />;
+   }
+   if (page === "tasks") {
+    if (!projects.length) return <div className="empty"><h2>No projects yet</h2><p>Tasks belong to projects.</p>{canEdit && <button className="btn primary" onClick={() => setModal({module:"projects"})}>Create a project</button>}</div>;
+    return <TaskBoard tasks={allTasks} projectName={projectName}
+      onAdd={canEdit ? (status) => setModal({module:"tasks",row:{status}}) : undefined}
+      onEdit={(task) => setModal({module:"tasks",row:task})}
+      onMove={(task,status) => mutate("tasks",{status},task.id)}
+      onDelete={(task) => remove("tasks",task)} />;
+   }
+   if (page === "projects") return <ProjectList projects={projects} onOpen={openProject} onCreate={canEdit ? () => navigate("create") : undefined} />;
+   const recordConfig = configs[page];
+   if (!recordConfig) return null;
+   if (!rows.length) return <section className="empty"><h2>No {recordConfig.endpoint} yet</h2>{canEdit && <button className="btn primary" onClick={openCreate}>Create {recordConfig.title.toLowerCase()}</button>}</section>;
+   return <div className="tablewrap"><table className="table"><thead><tr><th>Name</th><th>Project</th><th>Status / Type</th><th>Priority / Date</th><th>Actions</th></tr></thead><tbody>{rows.map(r=><tr key={r.id}><td><div style={{fontWeight:700}}>{recordTitle(r)}</div><div className="muted" style={{marginTop:4,maxWidth:360}}>{(r.description||r.summary||r.rationale||r.context||"").slice(0,110)}</div></td><td>{projectName(r.project_id)}</td><td><span className="tag">{humanStatus(r.status||r.kind||"Saved")}</span></td><td>{r.priority?<span className={`tag ${priorityClass(r.priority)}`}>{r.priority}</span>:safeDate(r.due_date||r.created_at)}</td><td><button className="btn" onClick={()=>setModal({module:page,row:r})}>{canEdit ? "Edit" : "View"}</button>{canEdit && <button className="btn ghost" onClick={()=>remove(page,r)}>Delete</button>}</td></tr>)}</tbody></table></div>;
  }
- return <div className="app">
-  <aside className="sidebar">
-   <div className="brand"><div className="brandmark">HQ</div><div><div className="brandname">Project HQ</div><div className="muted" style={{fontSize:10}}>OPERATING SYSTEM</div></div></div>
-   <div className="workspace">⌘ &nbsp; {workspace?.name || "Personal Workspace"}<br/><span style={{color:"var(--text)",display:"inline-block",marginTop:6}}>All projects ▾</span></div>
-   {["WORKSPACE","KNOWLEDGE","INTELLIGENCE","SYSTEM"].map(group=><div className="navgroup" key={group}><div className="navlabel">{group}</div>{nav.filter(n=>n.group===group).map(n=><button key={n.key} className={`navitem ${page===n.key?"active":""}`} onClick={()=>{setPage(n.key);setSearchResults(null);setTaskStatusFilter("All");setTaskPriorityFilter("All");setTaskQuery("");if(n.key==="projects"){setSelectedProjectId("");setWorkspaceData(null)}}}><span style={{width:16,textAlign:"center"}}>{n.icon}</span>{n.label}</button>)}</div>)}
-   <div className="sidebarfoot"><div className="rowbetween"><span>Project HQ</span><span className="tag good">v0.5.0</span></div><div style={{marginTop:7}}>Project workspaces · Notion sync</div></div>
-  </aside>
-  <main className="main">
-   <header className="topbar">
-    <form className="searchbox" onSubmit={runSearch}><span>⌕</span><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search projects, tasks, ideas, research…"/><button className="btn" type="submit">Search</button></form>
-    <div className="topactions"><button className="btn ghost hide-mobile" onClick={()=>setPage("ai")}>✧ Ask AI</button><button className="btn primary" onClick={()=>{if(configs[page])openCreate();else{setModal({module:"projects"})}}}>＋ Create</button></div>
-   </header>
-   <div className="content">
-    {searchResults?<><div className="pagehead"><div><div className="eyebrow">GLOBAL SEARCH</div><h1>Results for “{query}”</h1><div className="subtitle">{groupedSearch.length} result(s)</div></div><button className="btn" onClick={()=>setSearchResults(null)}>Close results</button></div>{groupedSearch.length?<div className="tablewrap"><table className="table"><thead><tr><th>Result</th><th>Type</th><th>Project</th></tr></thead><tbody>{groupedSearch.map((r,i)=><tr key={`${r.entity_type}-${r.id}-${i}`}><td>{r.display_title}</td><td><span className="tag">{r.entity_type}</span></td><td>{projectName(r.project_id)}</td></tr>)}</tbody></table></div>:<div className="empty">No matching records.</div>}</>:<>
-      <div className="pagehead"><div><div className="eyebrow">{activeNav?.group||"WORKSPACE"} / PROJECT HQ</div><h1>{titles[page]}</h1><div className="subtitle">{page==="dashboard"?"Your work, knowledge and priorities in one place.":page==="projects"?"A connected view of every project in your portfolio.":page==="ai"?"A project-aware assistant grounded in your current records.":"Manage and connect your project knowledge."}</div></div>{configs[page]&&<button className="btn primary" onClick={openCreate}>＋ New {configs[page].title}</button>}</div>
-      {notice&&<div className="notice" style={{marginBottom:14}}>{notice}</div>}{error&&<div className="notice" style={{marginBottom:14}}>{error}</div>}
-      {loading?<div className="loading">Loading your workspace…</div>:renderModule()}
+ const knowledge = knowledgeViews.some((item) => item.view === page);
+ const settingsViews = [{view:"settings",label:"Workspace"}, {view:"account",label:"Account"}, {view:"ai-settings",label:"AI settings"}] as const;
+ const createLabel = page === "tasks" && !projects.length ? null : configs[page]?.title;
+ const shortcuts: Command[] = (["dashboard", "projects", "my-tasks", "tasks", "calendar", "timeline", "library", "ideas", "research", "decisions", "milestones", "copilot", "briefing", "activity", "settings", "account", "ai-settings"] as const)
+   .filter((view) => demo ? view !== "ai-settings" && view !== "account" : view !== "ai-settings" || workspace?.role === "owner")
+   .map((view) => ({ id: view, label: `Go to ${titles[view]}`, run: () => navigate(view) }));
+ if (canEdit) {
+   shortcuts.push({ id: "plan", label: "Plan a project", run: () => setPlanOpen("choose") });
+   for (const [module, label] of [["projects", "New project"], ["tasks", "New task"], ["milestones", "New milestone"],
+                                ["ideas", "New idea"], ["research", "New research"], ["decisions", "New decision"]]) {
+     if (module === "tasks" && !projects.length) continue;
+     shortcuts.push({ id: `new-${module}`, label, run: () => setModal({
+       module, row: selectedProjectId && module !== "projects" ? { project_id: selectedProjectId } : undefined,
+     }) });
+   }
+ }
+ const selectedName = workspaceData?.project.name ?? projects.find(project => project.id === selectedProjectId)?.name;
+ const crumbs = selectedProjectId && selectedName
+   ? [{label: "Projects", onClick: () => navigate("projects")}, {label: selectedName, onClick: () => openProject(selectedProjectId)}, {label: workspaceTab}]
+   : [{label: "Workspace", onClick: page === "dashboard" ? undefined : () => navigate("dashboard")}, {label: titles[page]}];
+ return <AppShell view={page} onNavigate={navigate} switcher={controls?.switcher} account={controls?.account}
+    workspaceName={workspace?.name || "Personal workspace"} crumbs={crumbs} query={query} onQuery={setQuery} onSearch={runSearch} showCopilot={Boolean(workspaceId)}
+    onCreate={canEdit ? () => navigate("create") : undefined} onCommands={workspaceId ? () => setCommandsOpen(true) : undefined}>
+    {controls?.error && <div className="notice hq-feedback hq-error" role="alert">{controls.error}</div>}
+    {demo && <div className="notice ws-demo-notice"><span>Portfolio demo · Saved in this browser · Simulated AI</span>
+      <button className="btn" onClick={demo.reset}>Reset demo</button></div>}
+    {demo?.error && <p className="notice hq-error" role="alert">{demo.error}</p>}
+    {workspace?.is_demo && <p className="notice">Demo workspace · Private sample project and records</p>}
+    {notice && <div className="notice hq-feedback" role="status">{notice}</div>}
+    {error && <div className="notice hq-feedback hq-error" role="alert">{error}</div>}
+    {searchResults ? <SearchResults result={searchResults} onClose={closeSearch} onOpen={openSearchItem} projectName={projectName} /> : <>
+      {page !== "dashboard" && page !== "create" && !(page === "projects" && selectedProjectId) && <div className="pagehead">
+       <div><h1>{titles[page]}</h1>{descriptions[page] && <p className="subtitle">{demo && page === "copilot"
+         ? "Try simulated chat and proposals with the records in this demo workspace." : descriptions[page]}</p>}</div>
+       {loadStatus === "ready" && canEdit && createLabel && !(page === "projects" && selectedProjectId) && <div className="portfolio-actions">
+         {workspaceId && page === "projects" && <button className="btn" onClick={() => setPlanOpen("choose")}>Plan a project</button>}
+         <button className="btn primary" onClick={page === "projects" ? () => navigate("create") : openCreate}>New {createLabel.toLowerCase()}</button>
+       </div>}
+      </div>}
+      {knowledge && <nav className="hq-subnav" aria-label="Knowledge views">{knowledgeViews.map(({view,label}) => <button className="workspace-tab" aria-current={page === view ? "page" : undefined} key={view} onClick={() => navigate(view)}>{label}</button>)}</nav>}
+      {!demo && settingsViews.some((item) => item.view === page) && <nav className="hq-subnav" aria-label="Settings views">
+        {settingsViews.filter((item) => item.view !== "ai-settings" || workspace?.role === "owner" || page === "ai-settings")
+          .map(({view,label}) => <button className="workspace-tab" key={view} aria-current={page === view ? "page" : undefined} onClick={() => navigate(view)}>{label}</button>)}
+      </nav>}
+      {(page === "projects" && !selectedProjectId || page === "milestones") && <nav className="hq-subnav" aria-label="Project views"><button className="workspace-tab" aria-current={page === "projects" ? "page" : undefined} onClick={() => navigate("projects")}>All projects</button><button className="workspace-tab" aria-current={page === "milestones" ? "page" : undefined} onClick={() => navigate("milestones")}>Milestones</button></nav>}
+      {loadStatus === "loading" ? <div className="loading" role="status">Loading your workspace…</div>
+        : loadStatus === "failed" ? <button className="btn" onClick={() => {setViewLoad({page,status:"loading"});void load();}}>Retry loading</button>
+        : renderModule()}
     </>}
+  {modal&&<RecordModal key={`${modal.module}:${modal.row?.id ?? "new"}`} readOnly={!canEdit} module={modal.module}
+    row={modal.row} projects={projects} tasks={allTasks}
+    assignToMe={modal.assignToMe} onClose={()=>setModal(null)}
+    onSave={async(data)=>{await mutate(modal.module,modal.assignToMe ? {...data,assign_to_me:true} : data,modal.row?.id);
+      if (isKnowledgeKind(modal.module)) setKnowledgeRevision((revision) => revision + 1);}}
+    renderDetails={workspaceId && modal.row?.id && isLinkKind(modal.module) ? (locked, navigateRecord) => <>
+      {modal.module === "tasks" && <TaskBreakdown taskId={modal.row?.id} projectId={modal.row?.project_id}
+        api={API} request={request} readOnly={!canEdit} locked={locked}
+        onChange={async () => { await load(); if (selectedProjectId) await loadProject(); }} />}
+      {!demo && <KnowledgeDetails api={API} request={request} kind={modal.module as LinkKind} id={modal.row?.id} locked={locked}
+        readOnly={!canEdit} onBookmark={() => setKnowledgeRevision((value) => value + 1)}
+        onOpen={(module,row) => navigateRecord(() => setModal({module,row}))} />}
+    </> : undefined} />}
+  {commandsOpen && <CommandPalette api={API} request={request} shortcuts={shortcuts} onRecord={openSearchItem}
+    onClose={() => setCommandsOpen(false)} />}
+  {planOpen && canEdit && <ProjectPlan api={API} request={request} initialFocus={planOpen} onClose={() => setPlanOpen(false)}
+    onCreated={(id) => { setPlanOpen(false); setNotice("Project created from your reviewed plan."); openProject(id); void load(); }} />}
+ </AppShell>;
+}
+
+function ProjectWorkspace({canEdit, showBriefing, request, data, tab, setTab, onBack, onEdit, onDelete,
+ onCreateTask, onStartTask, onCompleteTask, onEditTask, onEditResearch, onEditDecision, onEditMilestone}: {
+ canEdit:boolean; showBriefing:boolean; request:(url:string, init?:RequestInit)=>Promise<Response>; data:AnyRow;
+ tab:ProjectTab; setTab:(tab:ProjectTab)=>void; onBack:()=>void; onEdit:()=>void; onDelete:()=>void;
+ onCreateTask:()=>void; onStartTask:(row:AnyRow)=>Promise<void>; onCompleteTask:(row:AnyRow)=>Promise<void>; onEditTask:(row:AnyRow)=>void;
+ onEditResearch:(row:AnyRow)=>void; onEditDecision:(row:AnyRow)=>void; onEditMilestone:(row:AnyRow)=>void;
+}){
+ const p = data.project;
+ const tasks = data.tasks || [];
+ function openScheduleEntry(entry: ScheduleEntry) {
+   if (entry.kind === "target") { setTab("Overview"); return; }
+   const rows: AnyRow[] = entry.kind === "task" ? tasks : data.milestones;
+   const record = rows.find((row) => row.id === entry.id);
+   if (record) (entry.kind === "task" ? onEditTask : onEditMilestone)(record);
+ }
+ return <div className="workspace-page">
+   <button className="textbtn backbtn" onClick={onBack}>← All projects</button>
+   <div className="ws-project-heading">
+     <ProjectMark id={p.id} />
+     <div className="ws-project-heading-copy">
+       <p className="ws-kicker">{p.area || "Project workspace"}</p>
+       <h1>{p.name}</h1><p>{p.description || "No project description yet."}</p>
+       <div className="pillrow">
+         <span className={`tag ${p.status === "blocked" ? "bad" : p.status === "active" ? "good" : ""}`}>{humanStatus(p.status)}</span>
+         <span className="tag">{p.priority}</span>
+         <HealthBadge label={data.metrics.health.label} />
+         {p.target_date && <span className="tag">Target · {calendarDateLabel(p.target_date)}</span>}
+       </div>
+     </div>
+     <div className="pillrow">
+       {showBriefing && <button className="btn" onClick={() => setTab("Copilot")}><WorkspaceIcon name="ai" />Open Copilot</button>}
+       {canEdit && <><button className="btn" onClick={onEdit}>Edit project</button><button className="btn" onClick={onDelete}>Delete project</button></>}
+     </div>
    </div>
-  </main>
-  {modal&&<RecordModal module={modal.module} row={modal.row} projects={projects} tasks={allTasks} onClose={()=>setModal(null)} onSave={async(data)=>{await mutate(modal.module,data,modal.row?.id)}}/>}
- </div>;
-}
-
-function ProjectWorkspace({data,tab,setTab,onBack,onEdit,onDelete,onCreateTask,onEditTask,onEditResearch,onEditDecision,onEditMilestone}:{data:AnyRow;tab:string;setTab:(x:string)=>void;onBack:()=>void;onEdit:()=>void;onDelete:()=>void;onCreateTask:()=>void;onEditTask:(r:AnyRow)=>void;onEditResearch:(r:AnyRow)=>void;onEditDecision:(r:AnyRow)=>void;onEditMilestone:(r:AnyRow)=>void}){
- const p=data.project; const tasks=data.tasks||[]; const open=tasks.filter((t:AnyRow)=>!['Done','Completed'].includes(t.status)).length; const tabs=['Overview','Tasks','Research','Decisions','Milestones'];
- return <div className="workspace-page"><button className="textbtn backbtn" onClick={onBack}>← All projects</button><div className="workspace-hero"><div className="project-symbol">{String(p.name||'P').slice(0,1).toUpperCase()}</div><div className="workspace-hero-copy"><div className="eyebrow">PROJECT WORKSPACE · {p.area||'GENERAL'}</div><h2>{p.name}</h2><p>{p.description||'Add a description to clarify the goal of this project.'}</p><div className="pillrow"><span className={`tag ${p.status==='blocked'?'bad':p.status==='active'?'good':''}`}>{humanStatus(p.status)}</span><span className="tag">{p.priority}</span>{p.target_date&&<span className="tag">Target · {safeDate(p.target_date)}</span>}</div></div><div><button className="btn" onClick={onEdit}>Edit project</button> <button className="btn" onClick={onDelete}>Delete project</button></div></div><div className="workspace-stats"><div className="mini-stat"><span className="muted tiny">PROGRESS</span><strong>{p.progress||0}%</strong><div className="progress"><div style={{width:`${Math.min(100,Math.max(0,p.progress||0))}%`}}/></div></div><div className="mini-stat"><span className="muted tiny">OPEN TASKS</span><strong>{open}</strong><span className="tiny muted">of {tasks.length} total</span></div><div className="mini-stat"><span className="muted tiny">RESEARCH</span><strong>{(data.research||[]).length}</strong><span className="tiny muted">saved sources</span></div><div className="mini-stat"><span className="muted tiny">MILESTONES</span><strong>{(data.milestones||[]).length}</strong><span className="tiny muted">planned checkpoints</span></div></div><div className="workspace-tabs">{tabs.map(t=><button key={t} className={`workspace-tab ${tab===t?'selected':''}`} onClick={()=>setTab(t)}>{t}{t==='Tasks'&&<span>{tasks.length}</span>}</button>)}</div>
- {tab==='Overview'&&<div className="grid3 workspace-section"><div className="panel"><div className="eyebrow">NEXT ACTION</div><h3>{p.next_action||'Choose the next concrete action'}</h3><p className="muted small">Keep the next action specific and small enough to execute.</p><button className="btn" onClick={onEdit}>Update project →</button></div><div className="panel"><div className="eyebrow">TASK SNAPSHOT</div><h3>{open} tasks remain</h3><p className="muted small">{tasks.filter((t:AnyRow)=>t.status==='Blocked').length} blocked · {tasks.filter((t:AnyRow)=>t.status==='Done').length} complete</p><button className="btn" onClick={()=>setTab('Tasks')}>Open task board →</button></div><div className="panel"><div className="eyebrow">PROJECT DOCUMENTS</div><h3>{p.documents_url?'Documents linked':'No document link yet'}</h3><p className="muted small">Add a Drive folder, Notion page, specification or project brief URL.</p>{p.documents_url&&<a className="btn inlinebtn" href={p.documents_url} target="_blank" rel="noreferrer">Open documents ↗</a>}</div><div className="panel wide-panel"><div className="sectionhead"><h3>Upcoming milestones</h3><button className="textbtn" onClick={()=>setTab('Milestones')}>View all →</button></div>{(data.milestones||[]).slice(0,4).map((m:AnyRow)=><div className="listline" key={m.id}><div><strong>{m.title}</strong><div className="tiny muted">{m.description}</div></div><span className="tag">{m.due_date?safeDate(m.due_date):m.status}</span></div>)}{!(data.milestones||[]).length&&<p className="muted small">Add milestones to make progress visible.</p>}</div></div>}
- {tab==='Tasks'&&<div className="panel"><div className="sectionhead"><div><h3>Project tasks</h3><p className="muted small">Dependencies are stored as comma-separated task IDs.</p></div><button className="btn primary" onClick={onCreateTask}>＋ Add task</button></div>{tasks.length?<div className="tablewrap"><table className="table"><thead><tr><th>Task</th><th>Status</th><th>Priority</th><th>Due</th><th>Dependencies</th><th></th></tr></thead><tbody>{tasks.map((t:AnyRow)=><tr key={t.id}><td><strong>{t.title}</strong><div className="tiny muted">{t.assignee||'Unassigned'} {t.document_url&&' · Document linked'}</div></td><td><span className="tag">{t.status}</span></td><td><span className={`tag ${priorityClass(t.priority)}`}>{t.priority}</span></td><td>{safeDate(t.due_date)}</td><td className="tiny">{t.dependency_titles?.join(', ')||'—'}{t.depends_on&&!t.dependencies_valid&&<span className="tag warn">Check dependency IDs</span>}</td><td><button className="btn" onClick={()=>onEditTask(t)}>Edit</button></td></tr>)}</tbody></table></div>:<div className="empty">No tasks yet. Add the first concrete action.</div>}</div>}
- {tab==='Research'&&<div className="panel"><div className="sectionhead"><h3>Research library</h3><span className="tag">{(data.research||[]).length} sources</span></div>{(data.research||[]).map((r:AnyRow)=><div className="listline" key={r.id}><div><strong>{r.title}</strong><p className="muted small">{r.summary}</p>{r.url&&<a className="textlink" href={r.url} target="_blank" rel="noreferrer">Open source ↗</a>}</div><button className="btn" onClick={()=>onEditResearch(r)}>Edit</button></div>)}{!(data.research||[]).length&&<div className="empty">Research items for this project will appear here.</div>}</div>}
- {tab==='Decisions'&&<div className="panel"><div className="sectionhead"><h3>Decision log</h3><span className="tag">{(data.decisions||[]).length} decisions</span></div>{(data.decisions||[]).map((d:AnyRow)=><div className="decision-card" key={d.id}><strong>{d.title}</strong><p className="muted small">{d.context}</p><div className="decision-choice"><span className="tiny muted">CHOSEN OPTION</span><div>{d.chosen_option||'Not recorded'}</div></div><p className="small">{d.rationale}</p><button className="btn" onClick={()=>onEditDecision(d)}>Edit decision</button></div>)}{!(data.decisions||[]).length&&<div className="empty">Document important choices so future contributors understand why.</div>}</div>}
- {tab==='Milestones'&&<div className="panel"><div className="sectionhead"><h3>Milestone timeline</h3><span className="tag">{(data.milestones||[]).length} milestones</span></div>{(data.milestones||[]).map((m:AnyRow)=><div className="listline" key={m.id}><div><strong>{m.title}</strong><div className="muted small">{m.description}</div></div><div className="pillrow"><span className="tag">{m.status}</span><span className="tag">{safeDate(m.due_date)}</span><button className="btn" onClick={()=>onEditMilestone(m)}>Edit</button></div></div>)}{!(data.milestones||[]).length&&<div className="empty">Create milestones to define meaningful checkpoints.</div>}</div>}
+   <nav className="workspace-tabs" aria-label="Project tabs">
+     {projectTabs.filter((item) => showBriefing || (item !== "Briefing" && item !== "Copilot")).map((item) =>
+       <button key={item} className={`workspace-tab ${tab === item ? "selected" : ""}`} aria-current={tab === item ? "page" : undefined}
+         onClick={() => setTab(item)}>{item}{item === "Tasks" && <span aria-hidden="true">{tasks.length}</span>}</button>)}
+   </nav>
+   {tab === "Overview" && <div className="stack">
+     <div className="ws-project-overview-grid">
+       <WorkspacePanel title="Project progress">
+         <ProjectProgress project={p} /><p className="muted">{data.metrics.completion.done} of {data.metrics.completion.total} top-level tasks complete</p>
+       </WorkspacePanel>
+       {showBriefing && <WorkspacePanel title="Copilot daily briefing">
+         <p className="muted">Use current project records to request a briefing.</p>
+         <button className="btn" onClick={() => setTab("Briefing")}>Open briefing <WorkspaceIcon name="arrow" /></button>
+       </WorkspacePanel>}
+     </div>
+     <ProjectOverview project={p} metrics={data.metrics} recent={data.recent_activity} entries={data.schedule}
+       onTasks={() => setTab("Tasks")} onMilestones={() => setTab("Milestones")} onSchedule={() => setTab("Schedule")} onEdit={canEdit ? onEdit : undefined} />
+   </div>}
+   {(tab === "Schedule" || tab === "Timeline") && <ProjectSchedule key={p.id + tab} entries={data.schedule} today={data.metrics.as_of}
+     initialMode={tab === "Timeline" ? "timeline" : "calendar"} onOpen={openScheduleEntry} />}
+   {tab === "Activity" && <WorkspacePanel title="Project activity">
+     {data.recent_activity.length ? <ul className="ws-dashboard-list">{(data.recent_activity as {id:string;summary:string;created_at:string}[]).map(event =>
+       <li key={event.id} className="ws-activity-row"><span>{event.summary}</span><time dateTime={event.created_at}>{calendarDateLabel(event.created_at.slice(0,10))}</time></li>)}</ul>
+       : <p className="muted">No project activity recorded yet.</p>}
+   </WorkspacePanel>}
+   {tab === "Copilot" && showBriefing && <Copilot key={p.id} api={API} request={request} projects={[p]} canEdit={canEdit} />}
+   {tab === "Report" && <ProjectReport key={p.id} project={p} metrics={data.metrics} entries={data.schedule} />}
+   {tab === "Briefing" && (showBriefing ? <ProjectBriefing key={p.id} project={p} api={API} request={request} asOf={data.metrics.as_of} />
+     : <p className="muted">Sign in and select a workspace to use project briefings.</p>)} {tab==='Tasks'&&<ProjectTasks tasks={tasks} canEdit={canEdit} onAdd={onCreateTask} onEdit={onEditTask} onStart={onStartTask} onComplete={onCompleteTask} />}
+ {tab==='Research'&&<div className="panel"><div className="sectionhead"><h3>Research library</h3><span className="tag">{(data.research||[]).length} sources</span></div>{(data.research||[]).map((r:AnyRow)=><div className="listline" key={r.id}><div><strong>{r.title}</strong><p className="muted small">{r.summary}</p>{r.url&&<a className="textlink" href={r.url} target="_blank" rel="noreferrer">Open source ↗</a>}</div><button className="btn" onClick={()=>onEditResearch(r)}>{canEdit ? "Edit" : "View"}</button></div>)}{!(data.research||[]).length&&<div className="empty">Research items for this project will appear here.</div>}</div>}
+ {tab==='Decisions'&&<div className="panel"><div className="sectionhead"><h3>Decision log</h3><span className="tag">{(data.decisions||[]).length} decisions</span></div>{(data.decisions||[]).map((d:AnyRow)=><div className="decision-card" key={d.id}><strong>{d.title}</strong><p className="muted small">{d.context}</p><div className="decision-choice"><span className="tiny muted">CHOSEN OPTION</span><div>{d.chosen_option||'Not recorded'}</div></div><p className="small">{d.rationale}</p><button className="btn" onClick={()=>onEditDecision(d)}>{canEdit ? "Edit decision" : "View decision"}</button></div>)}{!(data.decisions||[]).length&&<div className="empty">Document important choices so future contributors understand why.</div>}</div>}
+ {tab==='Milestones'&&<div className="panel"><div className="sectionhead"><h3>Milestone progress</h3><span className="tag">{data.metrics.milestones.done} / {data.metrics.milestones.total} complete</span></div>{(data.milestones||[]).map((m:AnyRow)=><div className="listline" key={m.id}><div><strong>{m.title}</strong><div className="muted small">{m.description}</div></div><div className="pillrow"><span className="tag">{m.status}</span><span className="tag">{calendarDateLabel(m.due_date)}</span><button className="btn" onClick={()=>onEditMilestone(m)}>{canEdit ? "Edit" : "View"}</button></div></div>)}{!(data.milestones||[]).length&&<div className="empty">Create milestones to define meaningful checkpoints.</div>}</div>}
  </div>
-}
-
-function Metric({label,value,note}:{label:string;value:any;note:string}){return <div className="metric"><div className="metriclabel">{label}</div><div className="metricvalue">{value??0}</div><div className="metricnote">{note}</div></div>}
-function ProjectCard({p,onOpen,onEdit}:{p:AnyRow;onOpen:()=>void;onEdit?:()=>void}){
- return <article className="projectcard"><div className="projecttop"><div><div className="projectname">{p.name}</div><div className="muted small" style={{marginTop:5}}>{p.area||"General"}</div></div><span className={`tag ${p.status==="blocked"?"bad":p.status==="active"?"good":" "}`}>{humanStatus(p.status)}</span></div><div className="muted small">{p.description}</div><div><div className="rowbetween small" style={{marginBottom:7}}><span className="muted">Progress</span><span>{p.progress}%</span></div><div className="progress"><div style={{width:`${Math.min(100,Math.max(0,p.progress||0))}%`}}/></div></div><div className="nextaction"><div className="muted" style={{fontSize:10,letterSpacing:".08em"}}>NEXT ACTION</div><div className="small" style={{marginTop:5}}>{p.next_action||"Define next action"}</div></div><div className="rowbetween"><span className="tag">{p.priority}</span><button className="btn" onClick={onOpen}>Open workspace →</button></div></article>
-}
-function RecordModal({module,row,projects,tasks,onClose,onSave}:{module:string;row?:AnyRow;projects:AnyRow[];tasks:AnyRow[];onClose:()=>void;onSave:(d:AnyRow)=>Promise<void>}){
- const cfg=configs[module];const [values,setValues]=useState<AnyRow>(()=>{const defaults:AnyRow={};cfg.fields.forEach(f=>{defaults[f.name]=row?.[f.name]??(f.type==="number"?(f.name==="progress"?0:5):(f.type==="select"?f.options?.[0]||"": ""))});return defaults});
- const [saving,setSaving]=useState(false);const [err,setErr]=useState("");
- async function submit(e:FormEvent){e.preventDefault();setSaving(true);setErr("");try{const payload:AnyRow={...values};cfg.fields.forEach(f=>{if(f.type==="number"&&payload[f.name]!==""&&payload[f.name]!==undefined)payload[f.name]=Number(payload[f.name])});await onSave(payload)}catch(e:any){setErr(e.message||"Could not save")}finally{setSaving(false)}}
- return <div className="overlay" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}><section className="modal" role="dialog" aria-modal="true" aria-label={`${row?.id?"Edit":"Create"} ${cfg.title}`}><div className="modalhead"><div><div className="eyebrow">{row?.id?"UPDATE RECORD":"QUICK CREATE"}</div><h2>{row?.id?`Edit ${cfg.title}`:`New ${cfg.title}`}</h2></div><button className="btn" onClick={onClose} type="button">✕</button></div><form onSubmit={submit}><div className="formgrid">{cfg.fields.map(f=><label key={f.name} className={`field ${f.full?"full":""}`}>{f.label}{f.type==="textarea"?<textarea required={f.required} value={values[f.name]??""} onChange={e=>setValues(v=>({...v,[f.name]:e.target.value}))}/>:f.type==="select"?<select value={values[f.name]??""} onChange={e=>setValues(v=>({...v,[f.name]:e.target.value}))}>{(f.options||[]).map(o=><option key={o} value={o}>{o}</option>)}</select>:f.type==="project"?<select required={f.required} value={values[f.name]??""} onChange={e=>setValues(v=>({...v,[f.name]:e.target.value,depends_on:f.name==="project_id"?"":v.depends_on}))}><option value="">Unassigned</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>:f.type==="dependencies"?<select multiple value={String(values[f.name]||"").split(",").filter(Boolean)} onChange={e=>setValues(v=>({...v,[f.name]:Array.from(e.target.selectedOptions).map(o=>o.value).join(",")}))}>{tasks.filter(t=>t.id!==row?.id&&(!values.project_id||t.project_id===values.project_id)).map(t=><option key={t.id} value={t.id}>{t.title} · {t.status}</option>)}</select>:<input required={f.required} type={f.type==="number"?"number":f.type==="date"?"date":f.type==="url"?"url":"text"} min={f.type==="number"?(f.name==="progress"?0:1):undefined} max={f.type==="number"?(f.name==="progress"?100:10):undefined} value={values[f.name]??""} onChange={e=>setValues(v=>({...v,[f.name]:e.target.value}))}/>}</label>)}</div>{err&&<p className="error">{err}</p>}<div className="rowbetween" style={{marginTop:20}}><span className="muted small">Changes save to the local API database.</span><div style={{display:"flex",gap:8}}><button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={saving}>{saving?"Saving…":"Save record"}</button></div></div></form></section></div>
 }

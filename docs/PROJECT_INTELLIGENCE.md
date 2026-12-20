@@ -1,0 +1,13 @@
+# Verify Project Intelligence locally
+
+Start the [local identity sandbox](IDENTITY.md) with a fresh Compose project name, migrate to the current Alembic head, and sign in with disposable accounts. All project metrics, the schedule, and reports work without an AI provider.
+
+1. Create a project with a target date later this month. Add two top-level tasks, one marked **Done** and one **Blocked** with a past due date. Add a completed subtask under the blocked task. In **Projects** and the project's **Overview**, verify **50%** task completion. Mark the blocked task **Done** and verify **100%**. Reopen it and verify **50%**. The original manual progress field remains available as legacy data.
+2. Add one completed milestone and one **At Risk** milestone with an overdue date. In **Overview → Health details**, check for the blocked task and overdue or at-risk milestone. In **Milestones**, verify one of two is complete. Resolve the flagged records and reopen Overview to see the updated health. Local calendar dates determine overdue categories.
+3. Open **Schedule → Calendar**. On desktop, choose a populated day and open its task or milestone. Switch months and return via **This month**. At **360 × 800**, use the month agenda below the month selector. Open **Timeline** and verify the dates are ordered, the project target appears, and undated records appear separately.
+4. Open **Report** and verify task progress, milestone counts, health reasons, next action and upcoming dates against Overview. Use **Copy report** and paste into a local text editor. Reports describe the current project snapshot.
+5. Create or edit a task in the project and verify it appears in **Recent project activity**. Create a task in another project and verify it stays out of this feed. If you delete a disposable task, its project event should remain. Earlier activity without a reliably known project still appears in the workspace activity feed.
+6. With [Ollama](COPILOT.md#start-the-model) or [managed OpenAI and Gemini](MANAGED_AI_ACCEPTANCE.md) configured, open **Briefing**. Run **Project briefing** and **Analyze project risks**. Compare **Calculated from project records** with **AI-generated recommendations**. For a cloud model, verify the send is disabled until you confirm the data-sharing disclosure. Repeat on desktop and mobile. Provider errors should leave Overview, Schedule, and Report usable.
+7. With another account, verify it cannot open the first workspace's project by following its URL. Add that account as a viewer and confirm it can read the charts and report but cannot change tasks or milestones. The regression suite covers the underlying API permissions and scoped AI context.
+
+Stop the sandbox with `hq_identity stop` to retain its volumes.
