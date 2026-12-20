@@ -1,47 +1,36 @@
 # Project HQ architecture
 
-## Current implementation
+## Two runtime modes
 
-Next.js renders the UI and sends HTTP requests to FastAPI. FastAPI validates the request, opens a SQLAlchemy session for it, and returns records as JSON. SQLAlchemy maps Python objects to rows and sends SQL to SQLite or to PostgreSQL through Psycopg. Both databases use the same application models.
+The full application renders the workspace in Next.js and sends requests to FastAPI. FastAPI validates input with Pydantic and uses a per-request SQLAlchemy session. Workspace, project, view, and tab are represented in URL query parameters, which support deep links and browser history.
 
-The frontend uses a single Next.js route. Workspace, project, view and tab live in URL query parameters. The frontend sends its signed-in session cookie and selected workspace ID to FastAPI. See the [frontend inventory](UI_REDESIGN_INVENTORY.md) for screens and reusable components.
+The portfolio build exports the same interface as static files. A browser-only adapter reads and writes synthetic workspace data in browser storage. The hosted Copilot simulator uses those records and deterministic rules. The build clears the API URL and needs no backend or identity service. [Portfolio configuration](PORTFOLIO_DEPLOYMENT.md)
 
-Projects own work and knowledge through tasks, milestones, ideas, research, and decisions. Tasks can carry personal assignments, one level of subtasks, and checklists. Project intelligence derives progress, health, and calendar/timeline entries from saved records. Activity events connect new changes to projects. Knowledge extensions add personal bookmarks, workspace-scoped links, and stored attachments. Exports use the same workspace scope and omit credentials, sessions, history, and personal bookmarks.
+## Records and persistence
 
-## Database setup and runtime
+Projects group tasks, milestones, ideas, research, decisions, and activity. Tasks support assignments, a level of subtasks, and checklists. Progress and health are derived from saved records. Knowledge features include Markdown, bookmarks, related records, restricted attachments, and scoped exports. Exports omit credentials, sessions, conversation history, and personal bookmarks.
 
-- Both Alembic and FastAPI read `DATABASE_URL` from the process environment or the root `.env`. SQLite is the default.
-- Alembic revision `0001` records the eight existing application tables, their indexes, and the task-to-project foreign key. It creates an empty schema and records the applied revision in `alembic_version`.
-- On startup, FastAPI reads the database revision and compares it with the migration files bundled with the release. A new or outdated database needs an explicit setup command before the API will accept requests.
-- The existing SQLite adoption workflow compares the schema before writing the version marker. Local PostgreSQL and Compose PostgreSQL each use separate storage from SQLite.
-- Schema head `0013` includes sessions and roles, AI configuration and conversations, proposal and import state, task productivity, project activity, knowledge extensions, private project drafts, and opt-in demo markers. Compose stores PostgreSQL data in a named volume. Stopping services preserves it.
+The full app uses the same SQLAlchemy models with SQLite and PostgreSQL. FastAPI and Alembic read `DATABASE_URL`; FastAPI checks the schema revision at startup. Migration `0001` establishes the original record schema. Revisions through `0013` add identity, workspaces, AI settings and history, project intelligence, knowledge, and portfolio planning features. Fresh databases start empty. A private example workspace in signed-in mode is created only when an account opts in. [Setup and migration commands](LOCAL_SETUP.md)
 
-## Identity and sessions
+## Identity and access
 
-In the local identity sandbox, Keycloak handles credentials and sends email to Mailpit. FastAPI verifies the OpenID Connect callback and uses migration `0002` to persist hashed session identifiers. Migration `0003` links new sessions to stable Project HQ accounts identified by Keycloak issuer and subject. See the [identity sandbox](IDENTITY.md) for ports, setup, and account flows.
+Keycloak authenticates the user through OpenID Connect. FastAPI binds the callback to the browser, exchanges the authorization code with PKCE, and validates the token and verified email. It stores a hash of the application session identifier in PostgreSQL and places the session identifier in an HttpOnly cookie. Logout and provider revocation invalidate matching sessions.
 
-## Workspace authorization
+On each workspace request the API checks session and membership and scopes its data access to the verified workspace. Owner, editor, and viewer roles restrict operations. Writes enforce origin checks in signed-in mode. Conversations, drafts, bookmarks, and private demos also apply account ownership where applicable. Legacy single-user mode serves local rows without a workspace.
 
-On each data request, FastAPI checks the account and its membership. SQLAlchemy scopes relationships, counts, activity, search, exports and AI context to the verified workspace. Owner, editor and viewer permissions control writes, and browser-origin checks apply to state-changing requests. Account-private data also filters by author or owner where applicable, including conversations, plan drafts, bookmarks and demos. Owners manage membership and provider configuration. A demo workspace is created explicitly and stays private to its account. Legacy single-user mode reads rows without a workspace, and Notion sync runs in that mode. [Workspace authorization](WORKSPACES.md)
+## AI request and approval
 
-## AI and approval
+1. The API checks workspace and project access, then selects a bounded set of relevant fields.
+2. A provider adapter handles managed OpenAI or Gemini, workspace-supplied keys, or local Ollama. Operator-managed keys stay on the backend and saved workspace keys are encrypted. External sends require explicit consent. Managed usage limits apply per API process.
+3. The response separates generated advice from recorded facts where applicable. Chat history is scoped by account and project. The model cannot write directly to the database.
+4. Proposals and project plans open for review. Users can change fields, exclude items, and explicitly confirm the destination. The server validates the selected changes, uses the ordinary authorized write services, and records a receipt to prevent duplicate approval. Templates use the same review flow without an AI send.
 
-Copilot builds a bounded prompt from authorized records and calls a provider interface. Managed mode resolves an operator-controlled model catalog and backend secrets. BYOK resolves encrypted workspace credentials. Ollama runs local inference on the internal Compose network. External sends require confirmation. The current managed usage counters are scoped to one API process. The workspace policy and provider choices control availability.
+Text and Markdown imports can save the source as a project record without contacting a provider. Creating a proposal from that content is a separate action. [Provider setup](LOCAL_SETUP.md#optional-ai)
 
-Chat history belongs to an account and a project within a workspace. Presets and daily briefings return calculated facts separately from generated advice. The approval endpoints validate selected or edited proposals and use the ordinary record-writing services. Confirmation receipts prevent repeat creation. A natural-language project description goes to the selected provider with planning instructions. A template uses the same private draft review with no model call. Project confirmation writes the project and selected records together.
+## Optional legacy Notion sync
 
-## Notion integration
+Manual sync is available in single-user mode. FastAPI talks to Notion and pairs pages with local records through `NotionSyncMap` and the `Project HQ ID` property. It compares edit timestamps, reports conflicts, and uses the Notion value when both sides changed since the last sync. Sync never deletes Notion pages. [Integration setup](LOCAL_SETUP.md#optional-notion-sync)
 
-FastAPI calls the Notion REST API (`Notion-Version: 2026-03-11`) and stores a mapping for each configured entity type in the application database. The browser only calls FastAPI.
+## Environment boundary
 
-## Notion sync policy
-
-- Notion pages and local records are linked through `NotionSyncMap` and a `Project HQ ID` property.
-- Local edits to mapped records are pushed when the local update timestamp is newer than the last sync and the Notion page has not changed since that sync.
-- Notion edits are pulled when the page timestamp is newer than the last sync.
-- If both sides changed, the conflict is reported and Notion values win for that sync.
-- Sync is manual; it does not delete Notion pages or run in the background.
-
-## Local operating limits
-
-The identity sandbox uses loopback HTTP, Keycloak's development profile, and Mailpit. Production HTTPS and identity configuration, external email delivery, distributed usage limits, backup and restore operations, and public launch remain separate from the local portfolio milestone. [Roadmap](ROADMAP.md)
+The signed-in sandbox is intended for local use. Its default configuration uses loopback HTTP, Keycloak development mode, and Mailpit. Production HTTPS, external email, backup and restore procedures, and distributed AI usage controls are separate concerns. [Roadmap](ROADMAP.md)

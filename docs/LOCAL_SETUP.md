@@ -1,199 +1,83 @@
-# Project HQ
+# Run Project HQ locally
 
-Project HQ is a local project and knowledge management application built as a software engineering portfolio project. The signed-in workspace brings project planning, personal tasks, knowledge libraries, and optional AI into one application.
+Choose **SQLite single-user** for the quickest development setup or **PostgreSQL + Keycloak** to exercise accounts and workspace roles. Both start with an empty database. Use the [static portfolio guide](PORTFOLIO_DEPLOYMENT.md#preview-locally) for the browser-only demo.
 
-Fresh installations begin with zero project records. The demo is a separate private workspace that an account chooses to create. For the full experience, start the Keycloak and PostgreSQL sandbox. The PowerShell and default SQLite Compose instructions below run the single-user mode. [Signed-in setup](IDENTITY.md)
+## SQLite single-user
 
-- **Plan and deliver projects.** Create a project manually, from a template, or from an AI plan you can edit and approve. Track team and personal tasks, subtasks, checklists, milestones, schedules, and progress reports.
-- **Keep project knowledge together.** Organize Ideas, Research, and Decisions, attach supported files, use workspace search or Quick actions, and export records.
-- **Use AI with review.** Choose managed OpenAI or Gemini, a workspace-supplied key, or local Ollama. Copilot uses authorized project context. Approve proposed changes before they become project records.
-
-[Architecture](ARCHITECTURE.md) · [Acceptance and known limits](FINAL_ACCEPTANCE.md) · [Build status](BUILD_STATUS.md) · [Roadmap](ROADMAP.md)
-
-[Redesigned app walkthrough and portfolio screenshots](PORTFOLIO_DEPLOYMENT.md)
-
-## Earlier v0.4 release notes
-
-### UI / UX
-- Warm off-white and sage-green palette designed for long work sessions.
-- Clear navigation, softer contrast, spacious cards, responsive layouts, and simpler visual hierarchy.
-- Project detail workspace with Overview, Tasks, Research, Decisions, and Milestones tabs.
-- Filterable project portfolio and task Kanban board.
-
-### Project workspaces
-- Project overview with progress, next action, open task count, research count, milestone count, and project document link.
-- Project-specific task, research, decision, and milestone views.
-- Task statuses: Backlog, Todo, In Progress, Blocked, Review, Done.
-- Search and status/priority filters on the global task board.
-- Task due dates, priority, assignee, dependency IDs, and document URLs.
-- Project document links for a Drive folder, project brief, or Notion page.
-- API route for a project workspace and filtered task queries.
-
-### Real Notion REST sync
-- Backend-only Notion API token handling.
-- Manual sync for Projects, Tasks, Ideas, Research, Decisions, and Milestones.
-- Stable local-to-Notion page mapping via `Project HQ ID`.
-- Pull existing mapped Notion pages into Project HQ's database and push unmapped local records into configured Notion databases.
-- Timestamp-based two-way sync for mapped fields; conflicts are reported and Notion wins; manual sync only.
-- Settings screen reports connection state and lets you sync configured databases.
-- See [`NOTION_SETUP.md`](../NOTION_SETUP.md) for database property requirements and exact setup steps.
-
-### Still intentionally not included
-- Email invitations, ownership transfer, and workspace-specific Notion sync.
-- Background sync, Notion webhooks, and automated conflict resolution (timestamp-based conflicts are reported; Notion wins).
-- Full LLM/RAG project agent.
-- Production deployment hardening.
-
-## Stack
-
-- Frontend: Next.js 16, React 19, TypeScript
-- Backend: FastAPI, SQLAlchemy
-- Database: SQLite by default or PostgreSQL via Psycopg. Alembic manages schema revisions.
-- External source: Notion API (optional)
-- Containerization: Docker Compose
-
-## Requirements
-
-- Node.js 20.9+
-- Python 3.11+
-- npm
-- Docker optional
-
-## Run single-user mode locally (Windows PowerShell)
-
-### 1. Configure environment
-
-From the repository root:
-
-```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-```
-
-You can leave Notion variables blank while testing the local app. To use Notion, follow `NOTION_SETUP.md` and set the token/data-source IDs in `.env`.
-
-### 2. Prepare the backend and database
-
-```powershell
-cd backend
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-```
-
-Choose a setup path while still in `backend`.
-
-- **Fresh SQLite.** Keep the default `DATABASE_URL` and run `python -m alembic upgrade head`.
-- **Existing SQLite.** Use [Adopt an existing SQLite database](#adopt-an-existing-sqlite-database) before starting v0.5.0.
-- **Fresh PostgreSQL.** Create an empty database called `project_hq` and give a local login ownership of that database. Set `DATABASE_URL=postgresql+psycopg://project_hq:YOUR_PASSWORD@127.0.0.1:5432/project_hq` in the root `.env`, substituting your credentials and port. URL-encode special characters in credentials. Run `python -m alembic upgrade head`. The SQLite file stays available if you switch the URL back.
-
-Check the revision and start the backend.
-
-```powershell
-python -m alembic current
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-```
-
-The revision should be `0013 (head)`. Open [API docs](http://localhost:8000/docs) or [API health](http://localhost:8000/api/health). A fresh database reports version `0.5.0` and zero projects, tasks, and ideas.
-
-### 3. Start frontend in a second terminal
-
-```powershell
-cd apps/web
-npm ci
-npm run dev -- --hostname 127.0.0.1
-```
-
-Open http://localhost:3000.
-
-### Linux / WSL / macOS backend activation
+Use Docker with Compose from the repository root. The example project name keeps this data separate from other checkouts.
 
 ```bash
-cd backend
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-# Run the appropriate database setup above before starting the API.
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+docker compose -p project-hq-local build
+docker compose -p project-hq-local run --rm api python -m alembic upgrade head
+docker compose -p project-hq-local up -d
 ```
 
-### Docker
+Open [Project HQ](http://localhost:3000/) or [the API reference](http://localhost:8000/docs). Use `docker compose -p project-hq-local stop` to retain the database volume.
 
-The default Compose setup uses its existing named SQLite volume. For a fresh volume, run these commands from the repository root.
+For development without Docker, use Python 3.12 and Node.js 22. Copy the [environment example](../.env.example) to a private root `.env`. Create a virtual environment under `backend`, install `requirements.txt`, and run these commands from `backend` with that environment active:
 
 ```bash
-docker compose build
-docker compose run --rm api python -m alembic upgrade head
-docker compose up --build
+python -m pip install -r requirements.txt
+python -m alembic upgrade head
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-For an existing volume, stop its API and back up the volume first. Use `docker compose run --rm api python -m alembic -x validate_legacy_sqlite=1 stamp 0001` before `upgrade head` if the database has never been versioned.
+In a second terminal, run `npm ci` and `npm run dev` from `apps/web`. Relative SQLite paths resolve from the backend working directory.
 
-The optional PostgreSQL override starts a separate database container with a separate named volume. Add these entries to the local root `.env` and replace the placeholders with the same local password, using its URL-encoded form in the URL.
+## PostgreSQL and Keycloak
 
-```dotenv
-PROJECT_HQ_POSTGRES_PASSWORD=REPLACE_ME
-PROJECT_HQ_POSTGRES_URL=postgresql+psycopg://project_hq:REPLACE_ME@db:5432/project_hq
-```
+Use Bash with Docker Compose and OpenSSL. The commands generate settings for a **new** local stack. Store its settings privately if you will restart it. Reuse the original secrets and database password for an existing stack.
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.postgres.yml build
-docker compose -f docker-compose.yml -f docker-compose.postgres.yml run --rm api python -m alembic upgrade head
-docker compose -f docker-compose.yml -f docker-compose.postgres.yml up
+export PROJECT_HQ_POSTGRES_PASSWORD="$(openssl rand -hex 20)"
+export PROJECT_HQ_POSTGRES_URL="postgresql+psycopg://project_hq:${PROJECT_HQ_POSTGRES_PASSWORD}@db:5432/project_hq"
+export PROJECT_HQ_SIGNIN_SECRET="$(openssl rand -hex 32)"
+export KEYCLOAK_ADMIN_PASSWORD="$(openssl rand -hex 20)"
+export PHQ_COMPOSE_PROJECT=project-hq-identity
+
+hq_identity() {
+  docker compose --env-file /dev/null -p "$PHQ_COMPOSE_PROJECT" \
+    -f docker-compose.yml -f docker-compose.postgres.yml \
+    -f docker-compose.identity.yml "$@"
+}
+
+hq_identity build
+hq_identity up -d --wait db
+hq_identity run --rm --no-deps -T api python -m alembic upgrade head
+hq_identity up -d --wait --wait-timeout 160
+hq_identity exec -T api python -m alembic current
 ```
 
-Compose publishes the API and web ports on loopback. PostgreSQL is reachable by the API inside the Compose network. The override uses its own URL, so it leaves the SQLite volume available when you switch back.
+Open [Project HQ](http://localhost:3080/), register a disposable account, and verify it in [Mailpit](http://localhost:8025/). The [Keycloak discovery URL](http://localhost:8081/realms/project-hq/.well-known/openid-configuration) shows whether the realm is ready. API health uses port 8082 and requires a session and workspace. The expected migration revision is `0013 (head)`. Use `hq_identity stop` to retain the volumes.
 
-## Local identity sandbox
+A fresh realm imports the Project HQ login theme. To enable the theme on an existing local realm, select **project-hq** under **Realm settings → Themes → Login theme**. Keep the current realm and users.
 
-Run the [Keycloak identity sandbox](IDENTITY.md) to test disposable accounts with a separate PostgreSQL volume. The [workspace guide](WORKSPACES.md) covers creating a workspace, sharing it with an existing account, and the owner, editor, and viewer permissions.
+## Optional AI
 
-The optional [local Copilot](COPILOT.md) uses Ollama for project summaries, task suggestions, priorities, and blocker analysis.
+Choose one or more modes in the signed-in sandbox.
+
+| Mode | Setup |
+| --- | --- |
+| Local Ollama | Extend the identity stack with `docker-compose.copilot.yml`. Run `hq_identity -f docker-compose.copilot.yml run --rm --no-deps ollama-download`, then `hq_identity -f docker-compose.copilot.yml up -d --wait`. Default model is `qwen2.5:1.5b`. |
+| Workspace key | Set `PROJECT_HQ_AI_ENCRYPTION_KEY` once using `openssl rand -base64 32 \| tr '+/' '-_'` and add `docker-compose.external-ai.yml`. With the database started, run `hq_identity -f docker-compose.external-ai.yml up -d --wait`. In **Settings → AI settings**, an owner can save an OpenAI or Gemini model and key, enable external requests, and test the saved connection with a synthetic prompt. |
+| Managed catalog | With the external AI override, set `PROJECT_HQ_MANAGED_AI_CATALOG` to a JSON array of entries with `id`, `provider` (`openai` or `gemini`), `model`, and `label`. Set `PROJECT_HQ_MANAGED_AI_DEFAULT` to a catalog ID if desired. Mount operator-owned secret files read-only into the API using a private Compose override and set `PROJECT_HQ_MANAGED_OPENAI_API_KEY_FILE` or `PROJECT_HQ_MANAGED_GEMINI_API_KEY_FILE` to the corresponding container path. |
+
+Include both override files when using Ollama and an external mode together. Keep encryption keys and provider credentials outside Git and out of frontend variables. Reuse the same encryption key when restarting a database with saved workspace credentials. The legacy API-only configuration remains available through the variables in the [external AI override](../docker-compose.external-ai.yml). Removing a saved API key removes Project HQ’s copy. Revoke the key with the provider to invalidate it.
 
 ## Adopt an existing SQLite database
 
-1. Stop the backend and back up the SQLite database. For the documented local setup, copy `backend/project_hq.db` to a safe location while the backend is stopped. If your database uses SQLite WAL mode, use SQLite's backup facility to include committed data in the WAL.
-2. Keep the `DATABASE_URL` pointing to the existing SQLite database. Relative SQLite URLs use the shell's working directory, so run both Alembic and Uvicorn from `backend`.
-3. Run the following from `backend`. The validation step compares the existing schema with the baseline. A successful stamp records the revision in `alembic_version` and leaves the application tables and rows in place.
+Stop the API and back up the database first. Keep `DATABASE_URL` pointing at the intended SQLite file. If the existing schema has never been versioned, run the validated baseline stamp before upgrading:
 
-```powershell
+```bash
 python -m alembic -x validate_legacy_sqlite=1 stamp 0001
 python -m alembic upgrade head
 python -m alembic current
 ```
 
-If validation fails, stop and keep using the database with v0.4.1 while you review its schema on a backup copy. Databases inherited from older releases can have different column definitions. Switching to PostgreSQL starts a separate database. Moving rows from SQLite to PostgreSQL is a separate operation.
+Run from `backend` for a direct installation. For a Compose SQLite volume, prefix each command with the same project's `docker compose run --rm api`. If the validation rejects the database, inspect a backup copy before proceeding. Switching to PostgreSQL uses separate storage. Moving data between engines is a separate operation. Use a pre-upgrade backup for rollback because downgrade operations can drop tables.
 
-### Roll back locally
+## Optional Notion sync
 
-Stop v0.5.0 and point the v0.4.1 backend at a copy of your pre-upgrade SQLite backup. Retain the current database separately if it contains newer edits you need. Alembic's `downgrade base` drops the initial tables, so reserve it for disposable databases. Keep a PostgreSQL backup before applying future schema changes.
+Use only in single-user mode. Create a Notion integration with read, update, and insert access. Share the selected databases with it, then populate `NOTION_TOKEN` and the corresponding `NOTION_*_DATA_SOURCE_ID` fields in your private root `.env`. The data source ID identifies the table and can differ from its database ID.
 
-## Key API endpoints
-
-- `GET /api/overview`
-- `GET/POST /api/projects`; `GET/PATCH/DELETE /api/projects/{id}`
-- `GET /api/projects/{id}/workspace`
-- `GET/POST /api/tasks`; `GET/PATCH/DELETE /api/tasks/{id}`
-- `GET/POST/PATCH/DELETE` for `/api/ideas`, `/api/research`, `/api/decisions`, `/api/milestones`
-- `GET /api/search?q=...`
-- `GET /api/activity`
-- `GET /api/integrations/notion/status`
-- `POST /api/integrations/notion/sync/{projects|tasks|ideas|research|decisions|milestones}`
-- `POST /api/integrations/notion/sync-all`
-
-Create and update requests return HTTP 422 with the field name when a value exceeds its column length or sends `null` to a field that requires a value. For a partial update, omit fields you want to keep. Use an empty string to clear an optional project link on an idea, research item, decision, or milestone. Tasks require a project.
-
-## Notion sync safety notes
-
-- The token belongs only in the backend environment, never in a `NEXT_PUBLIC_*` variable.
-- Share each Notion database with the integration and match the property names/types in `NOTION_SETUP.md`.
-- The initial sync can create pages in Notion for local records that do not have a mapping. Back up/review your target databases first.
-- Mapped records sync in both directions using edit timestamps. If both sides changed since the last sync, Notion wins and the conflict is reported. Avoid editing the same record in both places at once.
-- Sync never deletes Notion pages, and there is no automatic background sync in this release.
-
-## Clean start and verification
-
-Use the [manual test guide](MANUAL_TESTING.md) to repeat the SQLite, signed-in workflow, workspace isolation, and Copilot checks with disposable data.
-
-Fresh migrations create empty tables. Create a project from the dashboard and add a task in the project workspace. Refresh to verify persistence. To test deletion, use records you created for the verification. Remove the test task before deleting its project because the API blocks deletion of projects with linked records. Keep the application bound to loopback until the release readiness checks are complete.
-
-From `backend`, run `python -m unittest discover -s tests -v`. To include PostgreSQL, set `PROJECT_HQ_TEST_POSTGRES_URL` to a `postgresql+psycopg://` URL for a disposable database whose login can create schemas. The test creates and removes its own uniquely named schema. From `apps/web`, run `npm ci` and `npm run build`. See [build status](BUILD_STATUS.md) for verification results and outstanding checks.
+Each configured table needs a `Title` title property and a `Project HQ ID` rich-text property. The optional columns and their types are defined in the [Notion adapter](../backend/app/notion_sync.py). Create its select options before syncing. Use **Settings → Sync configured databases**. Back up data before the first sync and review any reported conflicts. [Sync policy](ARCHITECTURE.md#optional-legacy-notion-sync)

@@ -1,44 +1,40 @@
-# Project HQ portfolio deployment
+# Portfolio deployment
 
-The portfolio mode is a static showcase of Project HQ. It uses the redesigned React workspace with synthetic data and a browser-only adapter. The full application uses the FastAPI service, Keycloak sessions and the configured database.
+**Live showcase:** [project-hq-nu.vercel.app](https://project-hq-nu.vercel.app/)
+
+The portfolio build uses synthetic projects and a context-aware simulator. It stores edits, chat history, and drafts in the visitor's browser. **Reset demo** restores the initial samples after confirmation. The full application runs separately with authentication, a database, and optional live model providers. [Full application setup](LOCAL_SETUP.md)
 
 ## Preview locally
 
-Use Node.js 22 or a later version supported by the project. From the repository root, run:
+From the repository root, use Node.js 22 and a static file server:
 
 ```bash
 cd apps/web
 npm ci
-npm run lint
-npm run typecheck
 npm run build:portfolio
-python -m http.server 4173 --bind 127.0.0.1 --directory out
+python3 -m http.server 4173 --bind 127.0.0.1 --directory out
 ```
 
-Use `python3` on systems where that is the Python launcher. Open [the landing page](http://127.0.0.1:4173/) and choose **Try live demo**, or open the [workspace directly](http://127.0.0.1:4173/?demo=1). The static server serves the exported files. You can use any static file server in its place. Use Ctrl+C to stop the preview.
+Open [the local preview](http://127.0.0.1:4173/) or [enter the workspace directly](http://127.0.0.1:4173/?demo=1). Use Ctrl+C to stop the static server. On Windows with Ubuntu in WSL, run the Python command through `wsl.exe` from the same `apps/web` directory if Python is installed there.
 
-On this Windows checkout, you can run the first four commands in PowerShell and start the static server from the same `apps/web` directory with:
+## Vercel build settings
 
-```powershell
-wsl.exe -d Ubuntu-24.04 -- python3 -m http.server 4173 --bind 127.0.0.1 --directory out
-```
+| Setting | Value |
+| --- | --- |
+| Root Directory | `apps/web` |
+| Framework preset | Other |
+| Node.js | 22.x |
+| Install | `npm ci` |
+| Build | `npm run build:portfolio` |
+| Output | `out` |
 
-To preview the full application, use the [local Docker, PostgreSQL and Keycloak instructions](IDENTITY.md). The normal build command is `npm run build`. Plain SQLite setup is in the [local installation guide](LOCAL_SETUP.md).
+The [checked-in Vercel configuration](../apps/web/vercel.json) carries the framework, install, build, and output settings. The [build script](../apps/web/scripts/build-portfolio.mjs) activates portfolio mode and clears the application API URL. The only optional configuration is `NEXT_PUBLIC_PORTFOLIO_GITHUB_URL`, a public, credential-free GitHub repository URL. The portfolio build requires no provider or identity secrets. [Vercel build configuration](https://vercel.com/docs/builds/configure-a-build) · [Next.js static exports](https://nextjs.org/docs/app/guides/static-exports)
 
-## Configure Vercel after publication approval
+## Demo walkthrough
 
-1. Import the approved GitHub repository into Vercel and set the **Root Directory** to `apps/web`.
-2. Use **Other** as the Framework Preset and **Node.js 22.x**. The checked-in [Vercel configuration](../apps/web/vercel.json) specifies `npm ci` as the Install Command, `npm run build:portfolio` as the Build Command, and `out` as the Output Directory. Only that exported directory is served. [Vercel build settings](https://vercel.com/docs/builds/configure-a-build) · [Next.js static exports](https://nextjs.org/docs/app/guides/static-exports)
-3. Set `NEXT_PUBLIC_PORTFOLIO_GITHUB_URL` only if the repository has moved. Use a credential-free `https://github.com/OWNER/REPOSITORY` URL. This is a public link. The build script sets `NEXT_PUBLIC_PROJECT_HQ_MODE=portfolio` and clears `NEXT_PUBLIC_API_URL`. The showcase needs no environment secrets.
-4. Check the deployment preview. Open the landing page, enter the demo, create a task, reload the project URL, ask Copilot a question, approve a proposal and reset the demo. Check the mobile menu and GitHub link. Add the verified demo URL to the README after the deployment is approved.
+1. Choose **Try live demo**. Open Project LUNA, Smart Energy Monitor, or Project HQ.
+2. Move a task on the board, open a project timeline, and find a decision in the Knowledge Library.
+3. Ask Copilot about a sample project. Edit a simulated proposal and approve selected changes or discard it.
+4. Reload to verify the browser kept your edits. Use **Reset demo** to restore the starting records.
 
-## Browser data and feature scope
-
-- The first visit starts with Project LUNA, Smart Energy Monitor and Project HQ. Dates are relative to the sample’s initialization. Each origin and browser profile has its own records and conversation history.
-- **Reset demo** asks for confirmation, then restores the three samples and clears changes, drafts, and chat history in that browser. If the browser refuses storage, edits show a save error.
-- Copilot uses deterministic rules and the selected demo project’s records. Plan generation uses the submitted description. The preview has no real AI-provider, credential, identity, team-membership, attachment or integration services.
-- The full app retains its server-side workspace checks, Keycloak authentication, managed providers, custom keys, Ollama, and existing data. Use that mode to evaluate those features.
-
-## Publication audit
-
-The local history was inspected without rewriting any refs. Commit metadata includes an email address outside GitHub’s no-reply domain. Publishing those existing commits would publish that metadata too. A separate local Codex snapshot ref contains the design-reference archive. That archive is absent from the branch and tag history and from the publication candidate. Publish only the intended branch after reviewing its commit metadata. The publication candidate keeps authored source, documentation and selected synthetic screenshots. Reference archives, raw review galleries, local databases, dependencies, secrets and build output stay outside it.
+The showcase has no shared accounts, backend sync, live AI providers, file attachment service, or integration credentials. Browser storage is scoped to the current origin and profile. [Verification evidence](TESTING.md)

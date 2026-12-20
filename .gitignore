@@ -8,8 +8,8 @@ node_modules/
 /docs/core-review/
 /docs/landing-review/
 /docs/ui-baseline/
-/docs/portfolio-review/*
-!/docs/portfolio-review/README.md
+/docs/portfolio-review/
+/.vscode/settings.json
 .env
 .env.local
 .venv/
